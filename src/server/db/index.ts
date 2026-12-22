@@ -171,10 +171,21 @@ export async function getDb(): Promise<DbClient> {
   if (config.databaseUrl && /^postgres(ql)?:\/\//i.test(config.databaseUrl)) {
     dbInstance = new PostgresDb(config.databaseUrl);
     await dbInstance.execRaw(POSTGRES_SCHEMA);
+    try {
+      await dbInstance.execRaw('ALTER TABLE user_session_constraints ADD COLUMN IF NOT EXISTS expires_at TEXT');
+    } catch {
+      // ignore
+    }
     console.log('[DB] Connected to PostgreSQL');
   } else {
     dbInstance = new SqliteDb(config.sqlitePath);
     await dbInstance.execRaw(SQLITE_SCHEMA);
+    // Safe additive migration for existing SQLite files created before expires_at existed.
+    try {
+      await dbInstance.execRaw('ALTER TABLE user_session_constraints ADD COLUMN expires_at TEXT');
+    } catch {
+      // column already exists
+    }
     console.log(`[DB] Connected to SQLite (${config.sqlitePath})`);
   }
   return dbInstance;

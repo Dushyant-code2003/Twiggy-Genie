@@ -110,6 +110,7 @@ export async function callLlmWithTools(
   systemPrompt: string,
   messages: UnifiedMessage[],
   tools: UnifiedToolDef[],
+  onTextChunk?: (chunk: string) => void,
 ): Promise<LlmResponse> {
   if (!isLlmConfigured()) {
     throw new Error(
@@ -118,15 +119,18 @@ export async function callLlmWithTools(
   }
 
   if (config.llmProvider === 'openai_compatible') {
-    return callOpenAiCompatible(systemPrompt, messages, tools);
+    const res = await callOpenAiCompatible(systemPrompt, messages, tools);
+    if (res.tool_calls.length === 0 && res.text && onTextChunk) onTextChunk(res.text);
+    return res;
   }
-  return callGemini(systemPrompt, messages, tools);
+  return callGemini(systemPrompt, messages, tools, onTextChunk);
 }
 
 async function callGemini(
   systemPrompt: string,
   messages: UnifiedMessage[],
   tools: UnifiedToolDef[],
+  onTextChunk?: (chunk: string) => void,
 ): Promise<LlmResponse> {
   const ai = new GoogleGenAI({ apiKey: config.geminiApiKey });
 
@@ -169,19 +173,78 @@ async function callGemini(
     }
   }
 
-  let response: Awaited<ReturnType<typeof ai.models.generateContent>> | undefined;
+  let rawParts: Content['parts'] = [];
+  let text = '';
+  let calls: UnifiedToolCall[] = [];
+  let inputTokens = 0;
+  let outputTokens = 0;
   let lastErr: unknown;
+
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
-      response = await ai.models.generateContent({
-        model: config.geminiModel,
-        contents,
-        config: {
-          systemInstruction: systemPrompt,
-          temperature: 0.2,
-          tools: functionDeclarations.length > 0 ? [{ functionDeclarations }] : undefined,
-        },
-      });
+      if (onTextChunk) {
+        // TRUE token-by-token streaming directly from Gemini API (G1)
+        const stream = await ai.models.generateContentStream({
+          model: config.geminiModel,
+          contents,
+          config: {
+            systemInstruction: systemPrompt,
+            temperature: 0.2,
+            tools: functionDeclarations.length > 0 ? [{ functionDeclarations }] : undefined,
+          },
+        });
+        const collectedParts: NonNullable<Content['parts']> = [];
+        const collectedCalls: UnifiedToolCall[] = [];
+        let streamedText = '';
+        let callIdx = 0;
+
+        for await (const chunk of stream) {
+          const chunkParts = chunk.candidates?.[0]?.content?.parts ?? [];
+          for (const part of chunkParts) {
+            collectedParts.push(part);
+            if ('text' in part && typeof part.text === 'string' && part.text.length > 0) {
+              streamedText += part.text;
+              onTextChunk(part.text);
+            }
+          }
+          for (const fc of chunk.functionCalls ?? []) {
+            collectedCalls.push({
+              id: fc.id || `call_${Date.now()}_${callIdx++}`,
+              name: fc.name || 'unknown',
+              args: (fc.args ?? {}) as Record<string, unknown>,
+            });
+          }
+          if (chunk.usageMetadata) {
+            inputTokens = chunk.usageMetadata.promptTokenCount ?? inputTokens;
+            outputTokens = chunk.usageMetadata.candidatesTokenCount ?? outputTokens;
+          }
+        }
+        rawParts = collectedParts;
+        text = streamedText.trim();
+        calls = collectedCalls;
+      } else {
+        const response = await ai.models.generateContent({
+          model: config.geminiModel,
+          contents,
+          config: {
+            systemInstruction: systemPrompt,
+            temperature: 0.2,
+            tools: functionDeclarations.length > 0 ? [{ functionDeclarations }] : undefined,
+          },
+        });
+        rawParts = response.candidates?.[0]?.content?.parts ?? [];
+        text = rawParts
+          .map((p) => ('text' in p && typeof p.text === 'string' ? p.text : ''))
+          .join('')
+          .trim();
+        calls = (response.functionCalls ?? []).map((fc, idx) => ({
+          id: fc.id || `call_${Date.now()}_${idx}`,
+          name: fc.name || 'unknown',
+          args: (fc.args ?? {}) as Record<string, unknown>,
+        }));
+        inputTokens = response.usageMetadata?.promptTokenCount ?? 0;
+        outputTokens = response.usageMetadata?.candidatesTokenCount ?? 0;
+      }
       break;
     } catch (err: unknown) {
       lastErr = err;
@@ -196,22 +259,7 @@ async function callGemini(
       await new Promise((r) => setTimeout(r, delayMs));
     }
   }
-  if (!response) throw lastErr;
-
-  const rawParts = response.candidates?.[0]?.content?.parts;
-  // Extract text directly from parts to avoid SDK warning when functionCall parts are present.
-  const text = (rawParts ?? [])
-    .map((p) => ('text' in p && typeof p.text === 'string' ? p.text : ''))
-    .join('')
-    .trim();
-  const calls = (response.functionCalls ?? []).map((fc, idx) => ({
-    id: fc.id || `call_${Date.now()}_${idx}`,
-    name: fc.name || 'unknown',
-    args: (fc.args ?? {}) as Record<string, unknown>,
-  }));
-
-  const inputTokens = response.usageMetadata?.promptTokenCount ?? 0;
-  const outputTokens = response.usageMetadata?.candidatesTokenCount ?? 0;
+  if (!rawParts.length && !text && !calls.length && lastErr) throw lastErr;
 
   return {
     text,

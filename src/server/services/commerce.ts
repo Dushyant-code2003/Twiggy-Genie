@@ -18,6 +18,8 @@ import { config } from '../config.js';
 import { boolVal, getDb } from '../db/index.js';
 import { calculateEtaMinutes, isWithinOpenHoursIST, normalizeCity } from '../lib/geo.js';
 import {
+  checkAllergenSafety,
+  checkDietCompatibility,
   checkDishForUser,
   checkRestaurantOpen,
   normalizeAllergens,
@@ -143,14 +145,21 @@ function mapDish(row: DishRow, user: UserProfile, restaurant?: RestaurantRow): D
     ).eta_minutes;
   }
 
-  const check = checkDishForUser(
-    user,
-    base,
-    restaurant ? { name: restaurant.name, is_open: boolVal(restaurant.is_open) } : undefined,
-  );
-  base.diet_compatible = check.code !== 'DIET_VIOLATION';
-  base.allergen_safe = check.code !== 'ALLERGEN_VIOLATION';
-  base.blocked_reason = check.allowed ? null : check.reason ?? null;
+  // Check diet, allergen, and open status INDEPENDENTLY so closed restaurants never mask unsafe dishes.
+  const dietCheck = checkDietCompatibility(user.diet, base);
+  const allergenCheck = checkAllergenSafety(user.allergens, base);
+  const openCheck = restaurant
+    ? checkRestaurantOpen({ name: restaurant.name, is_open: boolVal(restaurant.is_open) })
+    : { allowed: true };
+
+  base.diet_compatible = dietCheck.allowed;
+  base.allergen_safe = allergenCheck.allowed;
+  const reasons = [
+    !dietCheck.allowed ? dietCheck.reason : null,
+    !allergenCheck.allowed ? allergenCheck.reason : null,
+    !openCheck.allowed ? openCheck.reason : null,
+  ].filter(Boolean);
+  base.blocked_reason = reasons.length > 0 ? reasons.join(' | ') : null;
   return base;
 }
 
@@ -526,6 +535,7 @@ export async function addToCart(
   user: UserProfile,
   dishId: string,
   quantity = 1,
+  options?: { replace_cart?: boolean },
 ): Promise<{ cart: CartView; added_item: { dish_id: string; dish_name: string; quantity: number } }> {
   const qty = Math.round(Number(quantity));
   if (!Number.isFinite(qty) || qty < 1 || qty > 50) {
@@ -571,6 +581,34 @@ export async function addToCart(
       dish_jain_friendly: boolVal(dishRow.jain_friendly),
       dish_allergens: dishAllergens,
     });
+  }
+
+  // Enforce single-restaurant cart rule so one delivery order comes from one kitchen.
+  const otherRest = await db.queryOne<{ restaurant_id: string; restaurant_name: string }>(
+    `SELECT r.id as restaurant_id, r.name as restaurant_name
+     FROM cart_items c
+     INNER JOIN dishes d ON d.id = c.dish_id
+     INNER JOIN restaurants r ON r.id = d.restaurant_id
+     WHERE c.user_id = ? AND r.id != ?
+     LIMIT 1`,
+    [user.id, restRow.id],
+  );
+  if (otherRest) {
+    if (options?.replace_cart) {
+      await db.execute('DELETE FROM cart_items WHERE user_id = ?', [user.id]);
+    } else {
+      throw new CommerceError(
+        'DIFFERENT_RESTAURANT',
+        `Your cart already contains items from ${otherRest.restaurant_name} (${otherRest.restaurant_id}). Orders must be from one restaurant at a time. Clear the cart or call add_to_cart with replace_cart: true to switch to ${restRow.name}.`,
+        400,
+        {
+          existing_restaurant_id: otherRest.restaurant_id,
+          existing_restaurant_name: otherRest.restaurant_name,
+          requested_restaurant_id: restRow.id,
+          requested_restaurant_name: restRow.name,
+        },
+      );
+    }
   }
 
   const existing = await db.queryOne<{ id: string; quantity: number }>(
@@ -719,6 +757,27 @@ export async function previewOrder(user: UserProfile): Promise<OrderPreview> {
   const requiresExtra = requiresHighValueConfirm(cart.total);
 
   await db.withTransaction(async (tx) => {
+    // Preserve confirm_stage if an identical snapshot already received its first "yes" for >₹2,000!
+    const existingPending = await tx.queryOne<{
+      confirmation_id: string;
+      confirm_stage: number;
+    }>('SELECT confirmation_id, confirm_stage FROM pending_previews WHERE user_id = ?', [user.id]);
+
+    let preservedStage = 0;
+    if (existingPending && Number(existingPending.confirm_stage) > 0) {
+      const prevCfm = await tx.queryOne<{ cart_hash: string; expires_at: string }>(
+        'SELECT cart_hash, expires_at FROM order_confirmations WHERE id = ? AND user_id = ? AND used_at IS NULL',
+        [existingPending.confirmation_id, user.id],
+      );
+      if (
+        prevCfm &&
+        prevCfm.cart_hash === snapshotHash &&
+        new Date(prevCfm.expires_at).getTime() > Date.now()
+      ) {
+        preservedStage = Number(existingPending.confirm_stage);
+      }
+    }
+
     await tx.execute(
       `INSERT INTO order_confirmations (id, user_id, cart_hash, total, requires_high_value_confirm, expires_at, used_at, created_at)
        VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
@@ -736,17 +795,24 @@ export async function previewOrder(user: UserProfile): Promise<OrderPreview> {
     const upsertPendingSql =
       tx.dialect === 'postgres'
         ? `INSERT INTO pending_previews (user_id, confirmation_id, total, requires_high_value_confirm, confirm_stage, created_at)
-           VALUES (?, ?, ?, ?, 0, ?)
+           VALUES (?, ?, ?, ?, ?, ?)
            ON CONFLICT (user_id) DO UPDATE SET
              confirmation_id = EXCLUDED.confirmation_id,
              total = EXCLUDED.total,
              requires_high_value_confirm = EXCLUDED.requires_high_value_confirm,
-             confirm_stage = 0,
+             confirm_stage = EXCLUDED.confirm_stage,
              created_at = EXCLUDED.created_at`
         : `INSERT OR REPLACE INTO pending_previews (user_id, confirmation_id, total, requires_high_value_confirm, confirm_stage, created_at)
-           VALUES (?, ?, ?, ?, 0, ?)`;
+           VALUES (?, ?, ?, ?, ?, ?)`;
 
-    await tx.execute(upsertPendingSql, [user.id, confirmation_id, cart.total, requiresExtra, nowIso]);
+    await tx.execute(upsertPendingSql, [
+      user.id,
+      confirmation_id,
+      cart.total,
+      requiresExtra,
+      preservedStage,
+      nowIso,
+    ]);
   });
 
   const confirmation_prompt = requiresExtra

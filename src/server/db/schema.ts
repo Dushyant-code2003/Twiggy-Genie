@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS user_session_constraints (
   user_id TEXT PRIMARY KEY,
   allergens TEXT NOT NULL DEFAULT '[]',
   diet TEXT,
+  expires_at TEXT,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
@@ -206,6 +207,7 @@ CREATE TABLE IF NOT EXISTS user_session_constraints (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   allergens TEXT NOT NULL DEFAULT '[]',
   diet TEXT,
+  expires_at TEXT,
   updated_at TEXT NOT NULL
 );
 

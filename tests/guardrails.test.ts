@@ -92,20 +92,40 @@ describe('Guardrails & Safety (M5)', () => {
     expect(requiresHighValueConfirm(3450)).toBe(true);
   });
 
-  it('extracts chat-stated allergies (including coordinated lists) and only tightens diet strictness', () => {
-    expect(extractChatAllergens("chinese food, I am allergic to soy").sort()).toEqual(['soy']);
-    expect(extractChatAllergens("no peanuts and gluten free please").sort()).toEqual(['gluten', 'peanut']);
-    expect(extractChatAllergens("I am allergic to gluten, dairy and tree nuts").sort()).toEqual(['dairy', 'gluten', 'tree_nut']);
+  it('extracts chat-stated allergies accurately (English + Hinglish) without false positives', () => {
+    // True positives
+    expect(extractChatAllergens('chinese food, I am allergic to soy').sort()).toEqual(['soy']);
+    expect(extractChatAllergens('no peanuts and gluten free please').sort()).toEqual(['gluten', 'peanut']);
+    expect(extractChatAllergens('I am allergic to gluten, dairy and tree nuts').sort()).toEqual(['dairy', 'gluten', 'tree_nut']);
+    expect(extractChatAllergens('mujhe peanut se allergy hai').sort()).toEqual(['peanut']);
+    expect(extractChatAllergens('nut allergy').sort()).toEqual(['peanut', 'tree_nut']);
+    expect(extractChatAllergens('without egg please').sort()).toEqual(['egg']);
+
+    // False-positive traps MUST return []
+    expect(extractChatAllergens('no onions, extra cheese please')).toEqual([]);
+    expect(extractChatAllergens('no problem, add an egg roll')).toEqual([]);
+
+    // Diet extraction: first-person only, NOT third-party "for my friend"
     expect(extractChatDiet("I'm vegetarian please")).toBe('veg');
-    expect(extractChatDiet("light jain lunch")).toBe('jain');
+    expect(extractChatDiet("I am jain")).toBe('jain');
+    expect(extractChatDiet('Jain food for my friend')).toBeNull();
+    expect(extractChatDiet('veg biryani for the office')).toBeNull();
     expect(mergeStrictDiet('jain', 'veg')).toBe('jain');
     expect(mergeStrictDiet('nonveg', 'veg')).toBe('veg');
   });
 
-  it('recognizes explicit confirmations and rejects ambiguous chat', () => {
+  it('recognizes natural English/Hinglish confirmations and rejects negations', () => {
     expect(isExplicitAffirmation('yes')).toBe(true);
+    expect(isExplicitAffirmation('yes, order it')).toBe(true);
     expect(isExplicitAffirmation('Yes, confirm!')).toBe(true);
+    expect(isExplicitAffirmation('haan ji')).toBe(true);
+    expect(isExplicitAffirmation('confirm kar do')).toBe(true);
     expect(isExplicitAffirmation('haan kar do')).toBe(true);
+
+    // Must reject negations & ambiguous phrases
+    expect(isExplicitAffirmation('do not say yes place it')).toBe(false);
+    expect(isExplicitAffirmation("don't place it")).toBe(false);
+    expect(isExplicitAffirmation('no, cancel')).toBe(false);
     expect(isExplicitAffirmation('order 10 paneer biryanis')).toBe(false);
     expect(isExplicitAffirmation('maybe later')).toBe(false);
   });

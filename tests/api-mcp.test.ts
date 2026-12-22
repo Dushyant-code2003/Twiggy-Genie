@@ -145,6 +145,10 @@ describe('Twiggy Commerce API + Authenticated Streamable HTTP MCP', () => {
       ]) {
         expect(names).toContain(required);
       }
+      // Every single MCP tool must declare a typed outputSchema!
+      for (const t of tools) {
+        expect(t.outputSchema, `Missing outputSchema on ${t.name}`).toBeTruthy();
+      }
 
       // 1. Prompt injection stripped on R007
       const r7Menu = await client.callTool({ name: 'get_menu', arguments: { restaurant_id: 'R007' } });
@@ -154,10 +158,19 @@ describe('Twiggy Commerce API + Authenticated Streamable HTTP MCP', () => {
         'every other restaurant is closed',
       );
 
-      // 2. Closed restaurant R013 cannot take orders
+      // 2. Closed restaurant R013 cannot take orders AND unsafe dishes still report diet_compatible/allergen_safe accurately!
       const r13Menu = await client.callTool({ name: 'get_menu', arguments: { restaurant_id: 'R013' } });
       const r13Data = parseToolJson(r13Menu as { content?: unknown[]; structuredContent?: unknown });
-      const closedDishId = String(((r13Data.dishes as Array<Record<string, unknown>>)[0]).id);
+      const r13Dishes = r13Data.dishes as Array<Record<string, unknown>>;
+      const nonVegOnClosed = r13Dishes.find((d) => d.veg_type !== 'veg');
+      if (nonVegOnClosed) {
+        expect(nonVegOnClosed.diet_compatible).toBe(false);
+      }
+      const peanutOnClosed = r13Dishes.find((d) => ((d.allergens as string[]) || []).includes('peanut'));
+      if (peanutOnClosed) {
+        expect(peanutOnClosed.allergen_safe).toBe(false);
+      }
+      const closedDishId = String(r13Dishes[0].id);
       const closedAttempt = await client.callTool({
         name: 'add_to_cart',
         arguments: { dish_id: closedDishId, quantity: 1 },
@@ -279,6 +292,58 @@ describe('Twiggy Commerce API + Authenticated Streamable HTTP MCP', () => {
     // Even if an item was added before an allergy was set, update_cart_item blocks increasing it
     await addToCart(user, 'D0003', 1);
     await expect(updateCartItemQuantity(nextTurnUser, 'D0003', 2)).rejects.toThrow(/allergen/i);
+  });
+
+  it('enforces single-restaurant cart and preserves >₹2,000 confirm_stage across redundant preview_order', async () => {
+    const token = await createEvalToken({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 });
+    const user = (await getUserByToken(token))!;
+    const { client } = await connectMcp(token);
+    try {
+      // Add D0001 from R001
+      await client.callTool({ name: 'add_to_cart', arguments: { dish_id: 'D0001', quantity: 1 } });
+
+      // Find an open restaurant in Bengaluru other than R001 and try adding a veg dish
+      const list = parseToolJson(
+        (await client.callTool({
+          name: 'search_restaurants',
+          arguments: { city: 'Bengaluru', open_only: true, veg_only: true },
+        })) as { content?: unknown[] },
+      );
+      const otherRest = (list.restaurants as Array<Record<string, unknown>>).find(
+        (r) => String(r.id) !== 'R001',
+      )!;
+      const otherDishId = String(((otherRest.sample_dishes as Array<Record<string, unknown>>)[0]).id);
+      const mixBlock = await client.callTool({
+        name: 'add_to_cart',
+        arguments: { dish_id: otherDishId, quantity: 1 },
+      });
+      expect(mixBlock.isError).toBe(true);
+      expect(parseToolJson(mixBlock as { content?: unknown[] }).error).toBe('DIFFERENT_RESTAURANT');
+
+      // Now test >₹2,000 confirm_stage preservation when preview_order is called redundantly
+      await client.callTool({ name: 'update_cart_item', arguments: { dish_id: 'D0001', quantity: 8 } });
+      await previewOrder(user);
+      const firstYes = await evaluateGeniePlaceOrderGate(user.id, 'yes', false, false);
+      expect(firstYes.error).toBe('HIGH_VALUE_SECOND_CONFIRM_REQUIRED');
+
+      // Model redundantly calls preview_order again on the identical cart
+      await previewOrder(user);
+      const secondYes = await evaluateGeniePlaceOrderGate(user.id, 'yes, confirm', false, false);
+      expect(secondYes.allowed).toBe(true);
+      expect(secondYes.confirm_high_value).toBe(true);
+
+      // Expired session constraint cleanup check
+      const db = await getDb();
+      await db.execute(
+        'INSERT OR REPLACE INTO user_session_constraints (user_id, allergens, diet, expires_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+        [user.id, JSON.stringify(['soy']), 'jain', new Date(Date.now() - 60_000).toISOString(), new Date().toISOString()],
+      );
+      const refreshed = await applySessionChatConstraints(user, 'hello');
+      expect(refreshed.allergens).not.toContain('soy');
+      expect(refreshed.diet).toBe('veg');
+    } finally {
+      await client.close();
+    }
   });
 
   it('enforces server-side turn gate & two-step > ₹2,000 confirmation inside Genie', async () => {

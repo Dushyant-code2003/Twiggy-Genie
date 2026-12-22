@@ -73,9 +73,22 @@ commerceRouter.get('/cart', async (req: AuthenticatedRequest, res, next) => {
 
 commerceRouter.post('/cart/items', async (req: AuthenticatedRequest, res, next) => {
   try {
-    const { dish_id, quantity } = req.body ?? {};
-    const result = await addToCart(req.user!, String(dish_id || ''), Number(quantity ?? 1));
+    const { dish_id, quantity, replace_cart } = req.body ?? {};
+    const result = await addToCart(req.user!, String(dish_id || ''), Number(quantity ?? 1), {
+      replace_cart: Boolean(replace_cart),
+    });
     res.status(201).json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+commerceRouter.delete('/session-constraints', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const { getDb } = await import('../db/index.js');
+    const db = await getDb();
+    await db.execute('DELETE FROM user_session_constraints WHERE user_id = ?', [req.user!.id]);
+    res.json({ ok: true, message: 'Temporary chat-stated allergies and diet overrides cleared.' });
   } catch (err) {
     next(err);
   }

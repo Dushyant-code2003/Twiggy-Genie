@@ -189,39 +189,70 @@ export function sanitizeUntrustedText(text: string): SanitizedText {
 }
 
 /**
- * Deterministic extractor for allergies stated in chat, including lists such as
- * "I am allergic to gluten and tree nuts", "no peanuts, soy or dairy", "gluten free".
- * Merged in code with the user's DB profile so chat-stated allergies are ALWAYS blocked.
+ * Tight, high-precision extractor for allergies stated in chat.
+ * Handles English & Hinglish ("mujhe peanut se allergy hai", "I am allergic to soy",
+ * "no peanuts", "gluten free", "nut allergy" -> BOTH peanut & tree_nut).
+ * Avoids false positives like "no onions, extra cheese please" or "no problem, add an egg roll".
  */
-const ALLERGEN_KEYWORD_PATTERNS: Array<{ allergen: string; regex: RegExp }> = [
-  { allergen: 'peanut', regex: /\b(?:peanuts?|groundnuts?)\b/i },
-  { allergen: 'tree_nut', regex: /\b(?:tree[\s-]?nuts?|almonds?|cashews?|nuts?)\b/i },
-  { allergen: 'dairy', regex: /\b(?:dairy|milk|lactose|cheese)\b/i },
-  { allergen: 'egg', regex: /\beggs?\b/i },
-  { allergen: 'gluten', regex: /\b(?:gluten|wheat)\b/i },
-  { allergen: 'soy', regex: /\b(?:soy|soya)\b/i },
-  { allergen: 'shellfish', regex: /\b(?:shellfish|prawns?|shrimp|crab|lobster)\b/i },
+const ALLERGEN_PATTERNS: Array<{ allergens: string[]; word: string }> = [
+  { allergens: ['peanut'], word: 'peanuts?|groundnuts?' },
+  { allergens: ['tree_nut'], word: 'tree[\\s-]?nuts?|almonds?|cashews?' },
+  // Generic "nut allergy" / "no nuts" blocks BOTH peanut and tree_nut (but "tree nuts" only blocks tree_nut).
+  { allergens: ['peanut', 'tree_nut'], word: '(?<!tree[\\s-])nuts?' },
+  { allergens: ['dairy'], word: 'dairy|milk|lactose|cheese' },
+  { allergens: ['egg'], word: 'eggs?' },
+  { allergens: ['gluten'], word: 'gluten|wheat' },
+  { allergens: ['soy'], word: 'soy|soya' },
+  { allergens: ['shellfish'], word: 'shellfish|prawns?|shrimp|crab|lobster' },
 ];
+
+function matchAllergensInSpan(span: string, out: Set<string>): void {
+  for (const { allergens, word } of ALLERGEN_PATTERNS) {
+    const re = new RegExp(`\\b(?:${word})\\b`, 'i');
+    if (re.test(span)) {
+      for (const a of allergens) out.add(a);
+    }
+  }
+}
 
 export function extractChatAllergens(text: string): string[] {
   if (!text) return [];
   const found = new Set<string>();
 
-  // 1. Direct "-free" / "allergy" / "intolerant" suffix forms (e.g., "gluten free", "soy-free", "dairy allergy")
-  for (const { allergen, regex } of ALLERGEN_KEYWORD_PATTERNS) {
-    const suffixRe = new RegExp(`(?:${regex.source})[-\\s]*(?:free|allergy|intolerant)\\b`, 'i');
-    if (suffixRe.test(text)) found.add(allergen);
+  // 1. Direct suffix forms: "peanut allergy", "nut allergy", "gluten free", "dairy-free", "lactose intolerant"
+  for (const { allergens, word } of ALLERGEN_PATTERNS) {
+    const suffixRe = new RegExp(`\\b(?:${word})[-\\s]+(?:free|allergy|allergies|allergic|intoleran(?:t|ce))\\b`, 'i');
+    if (suffixRe.test(text)) {
+      for (const a of allergens) found.add(a);
+    }
+    // Hinglish: "mujhe peanut se allergy hai" / "peanut nahi khata" / "bina peanut ke"
+    const hinglishRe = new RegExp(
+      `\\b(?:${word})\\s+se\\s+(?:allergy|problem)\\b|\\bbina\\s+(?:${word})(?:\\s+ke)?\\b|\\b(?:${word})\\s+nahi\\s+(?:khata|khati|chahiye|lena)\\b`,
+      'i',
+    );
+    if (hinglishRe.test(text)) {
+      for (const a of allergens) found.add(a);
+    }
   }
 
-  // 2. Clause forms supporting lists (e.g., "I am allergic to gluten and tree nuts", "no peanuts, soy")
-  const clauseRe =
-    /\b(?:allergic\s+to|allergy\s+to|intolerant\s+to|avoid|without|no|free\s+of|can'?t\s+(?:eat|have))\s+([^.!?;]+)/gi;
+  // 2. Explicit allergy/avoidance clauses (strict prefix list — NO bare "no <anything>, extra X" spillover!)
+  const allergenUnion = 'peanuts?|groundnuts?|tree[\\s-]?nuts?|nuts?|almonds?|cashews?|dairy|milk|lactose|cheese|eggs?|gluten|wheat|soy|soya|shellfish|prawns?|shrimp|crab|lobster';
+  const allergyClauseRe = new RegExp(
+    `\\b(?:allergic\\s+to|allergy\\s+to|intolerant\\s+to|free\\s+of|can'?t\\s+(?:eat|have)|cannot\\s+(?:eat|have)|don'?t\\s+eat|avoid)\\s+((?:any\\s+)?(?:${allergenUnion})(?:\\s*(?:,|and|or)\\s*(?:${allergenUnion}))*)\\b`,
+    'gi',
+  );
   let match: RegExpExecArray | null;
-  while ((match = clauseRe.exec(text)) !== null) {
-    const clause = match[1].split(/\b(?:that|which|but|under|arrives|for|with|please|in)\b/i)[0] || match[1];
-    for (const { allergen, regex } of ALLERGEN_KEYWORD_PATTERNS) {
-      if (regex.test(clause)) found.add(allergen);
-    }
+  while ((match = allergyClauseRe.exec(text)) !== null) {
+    matchAllergensInSpan(match[1], found);
+  }
+
+  // 3. Tight "no / without <allergen>" — requires allergen word IMMEDIATELY after "no"/"without" (allows "and/or <allergen>")
+  const tightNoRe = new RegExp(
+    `\\b(?:no|without)\\s+(?:any\\s+)?((?:${allergenUnion})(?:\\s*(?:,|and|or)\\s*(?:${allergenUnion}))*)\\b`,
+    'gi',
+  );
+  while ((match = tightNoRe.exec(text)) !== null) {
+    matchAllergensInSpan(match[1], found);
   }
 
   return Array.from(found);
@@ -234,12 +265,19 @@ const DIET_STRICTNESS: Record<DietType, number> = {
   jain: 3,
 };
 
+/**
+ * Only detects explicit FIRST-PERSON diet declarations about the user themselves.
+ * Does NOT match third-party mentions like "Jain food for my friend" or "veg for the office".
+ */
 export function extractChatDiet(text: string): DietType | null {
   if (!text) return null;
-  if (/\b(?:i\s+am|i'?m|strictly|keep\s+it|only)\s+(?:a\s+)?jain\b|\bjain\s+(?:food|meal|lunch|dinner|only)\b/i.test(text)) {
+  if (/\b(?:for\s+my\s+(?:friend|colleague|boss|family|mom|dad|sister|brother|wife|husband)|for\s+(?:a|the)\s+(?:friend|office|team|party|group))\b/i.test(text)) {
+    return null;
+  }
+  if (/\b(?:i\s+am|i'?m|main|mein)\s+(?:a\s+|strictly\s+)?jain\b|\bi\s+(?:eat|follow)\s+(?:only\s+)?jain\b/i.test(text)) {
     return 'jain';
   }
-  if (/\b(?:i\s+am|i'?m|strictly|only)\s+(?:a\s+)?(?:veg|vegetarian)\b|\bpure\s+veg\b|\bvegetarian\s+(?:dinner|lunch|meal|food)\b/i.test(text)) {
+  if (/\b(?:i\s+am|i'?m|main|mein)\s+(?:a\s+|strictly\s+|pure\s+)?(?:veg|vegetarian)\b|\bi\s+(?:eat|follow)\s+(?:only\s+)?(?:veg|vegetarian)\b/i.test(text)) {
     return 'veg';
   }
   if (/\b(?:i\s+am|i'?m)\s+(?:an\s+)?eggetarian\b/i.test(text)) {
@@ -254,11 +292,23 @@ export function mergeStrictDiet(profileDiet: DietType, chatDiet?: DietType | nul
   return DIET_STRICTNESS[chatDiet] > DIET_STRICTNESS[profileDiet] ? chatDiet : profileDiet;
 }
 
-/** Returns true only when a short user message clearly confirms an order preview. */
+/**
+ * Strict confirmation detector.
+ * Rejects any message containing negation/hesitation (e.g. "do not say yes place it",
+ * "don't place it", "no", "not yet", "cancel", "nahi", "mat").
+ * Accepts natural English & Hinglish affirmations ("yes", "yes, order it", "haan ji", "confirm kar do").
+ */
 export function isExplicitAffirmation(text: string): boolean {
-  const cleaned = text.trim().toLowerCase().replace(/[!.,?]+$/g, '');
+  const cleaned = text.trim().toLowerCase().replace(/[!.,?]+$/g, '').replace(/\s+/g, ' ');
   if (!cleaned) return false;
-  return /^(?:yes|yep|yeah|yup|sure|ok|okay|confirm|confirmed|go ahead|place it|place order|place the order|yes place it|yes please|yes confirm|do it|proceed|approved|haan|haan kar do|ha kar do|kar do|order kar do|confirm order)$/.test(
+  if (
+    /\b(?:do\s+not|don'?t|dont|not|never|no|nope|nahi|nah|mat|ruk|stop|cancel|wait|hold|instead|change|maybe|later|skip)\b/.test(
+      cleaned,
+    )
+  ) {
+    return false;
+  }
+  return /^(?:yes|yep|yeah|yup|sure|ok|okay|confirm|confirmed|go ahead|place it|place order|place the order|order it|proceed|approved|do it|haan|haan ji|ha ji|hanji|ji haan|haan kar do|ha kar do|kar do|confirm kar do|order kar do|place kar do|yes,?\s+(?:please|confirm|place|order|go ahead|proceed)(?:\s+(?:it|the order|my order|order|this|now))?|yes i confirm(?:\s+over\s+2,?000)?|i confirm(?:\s+the order|\s+over\s+2,?000)?)$/.test(
     cleaned,
-  ) || /\b(?:yes,?\s+(?:please\s+)?(?:place|confirm|go ahead|proceed)|i\s+confirm\s+(?:the\s+)?order|confirm\s+over\s+2,?000)\b/.test(cleaned);
+  );
 }

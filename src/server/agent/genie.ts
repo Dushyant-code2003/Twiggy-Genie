@@ -39,22 +39,36 @@ export interface GenieRunResult {
   };
 }
 
+const SESSION_CONSTRAINT_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
+
 /**
  * Merges DB profile constraints with allergies/stricter diets stated in chat,
- * persisted in `user_session_constraints` so follow-up turns ALWAYS enforce them in code.
+ * persisted temporarily (2h TTL) in `user_session_constraints` and clearable via
+ * DELETE /api/session-constraints. Expired rows are automatically ignored and cleaned up.
  */
 export async function applySessionChatConstraints(
   user: UserProfile,
   userMessage: string,
 ): Promise<UserProfile> {
   const db = await getDb();
-  const row = await db.queryOne<{ allergens: string; diet: string | null }>(
-    'SELECT allergens, diet FROM user_session_constraints WHERE user_id = ?',
-    [user.id],
-  );
+  const row = await db.queryOne<{
+    allergens: string;
+    diet: string | null;
+    expires_at: string | null;
+  }>('SELECT allergens, diet, expires_at FROM user_session_constraints WHERE user_id = ?', [
+    user.id,
+  ]);
 
-  const storedAllergens: string[] = row ? JSON.parse(row.allergens || '[]') : [];
-  const storedDiet = (row?.diet as DietType | null) ?? null;
+  let storedAllergens: string[] = [];
+  let storedDiet: DietType | null = null;
+  const expired = row?.expires_at ? new Date(row.expires_at).getTime() < Date.now() : false;
+
+  if (row && !expired) {
+    storedAllergens = JSON.parse(row.allergens || '[]');
+    storedDiet = (row.diet as DietType | null) ?? null;
+  } else if (row && expired) {
+    await db.execute('DELETE FROM user_session_constraints WHERE user_id = ?', [user.id]);
+  }
 
   const newAllergens = extractChatAllergens(userMessage);
   const newDiet = extractChatDiet(userMessage);
@@ -65,22 +79,25 @@ export async function applySessionChatConstraints(
     : storedDiet;
 
   if (newAllergens.length > 0 || newDiet !== null) {
-    const now = new Date().toISOString();
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + SESSION_CONSTRAINT_TTL_MS).toISOString();
     const upsertSql =
       db.dialect === 'postgres'
-        ? `INSERT INTO user_session_constraints (user_id, allergens, diet, updated_at)
-           VALUES (?, ?, ?, ?)
+        ? `INSERT INTO user_session_constraints (user_id, allergens, diet, expires_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)
            ON CONFLICT (user_id) DO UPDATE SET
              allergens = EXCLUDED.allergens,
              diet = EXCLUDED.diet,
+             expires_at = EXCLUDED.expires_at,
              updated_at = EXCLUDED.updated_at`
-        : `INSERT OR REPLACE INTO user_session_constraints (user_id, allergens, diet, updated_at)
-           VALUES (?, ?, ?, ?)`;
+        : `INSERT OR REPLACE INTO user_session_constraints (user_id, allergens, diet, expires_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`;
     await db.execute(upsertSql, [
       user.id,
       JSON.stringify(mergedSessionAllergens),
       mergedSessionDiet,
-      now,
+      expiresAt,
+      now.toISOString(),
     ]);
   }
 
@@ -279,7 +296,11 @@ export async function runGenieTurn(
 
     const preferences = await getUserPreferences(effectiveUser);
     const pendingNote = pendingPreview
-      ? `\nACTIVE SERVER-SIDE PREVIEW (trusted): total=₹${pendingPreview.total}, requires_high_value_confirm=${boolVal(pendingPreview.requires_high_value_confirm)}, confirm_stage=${pendingPreview.confirm_stage} (0=awaiting first yes, 1=awaiting second yes for >₹2,000).`
+      ? `\nACTIVE SERVER-SIDE PREVIEW (trusted): confirmation_id="${pendingPreview.confirmation_id}", total=₹${pendingPreview.total}, requires_high_value_confirm=${boolVal(pendingPreview.requires_high_value_confirm)}, confirm_stage=${pendingPreview.confirm_stage}. ${
+          Number(pendingPreview.confirm_stage) >= 1
+            ? 'The first confirmation was already received. If the user explicitly confirms again in this message, call place_order NOW.'
+            : 'If the user explicitly confirms in this message, call place_order (for >₹2,000 the server will prompt for a second yes).'
+        }`
       : '';
     const systemPrompt = buildGenieSystemPrompt(effectiveUser, preferences) + pendingNote;
 
@@ -291,7 +312,8 @@ export async function runGenieTurn(
     let finalText = '';
 
     for (let step = 0; step < maxSteps; step++) {
-      const llmRes = await callLlmWithTools(systemPrompt, messages, toolDefs);
+      // Pass live token streaming callback directly to Gemini (true SSE streaming, G1!)
+      const llmRes = await callLlmWithTools(systemPrompt, messages, toolDefs, events?.onTextChunk);
       provider = llmRes.provider;
       model = llmRes.model;
       totalInputTokens += llmRes.usage.input_tokens;
@@ -300,6 +322,7 @@ export async function runGenieTurn(
 
       if (llmRes.tool_calls.length === 0) {
         finalText = llmRes.text || "I'm ready to help with your order. What are you craving?";
+        if (!llmRes.text && events?.onTextChunk) events.onTextChunk(finalText);
         break;
       }
 
@@ -325,7 +348,10 @@ export async function runGenieTurn(
         let parsed: Record<string, unknown> = {};
         let isError = false;
 
-        if (tc.name === 'preview_order') {
+        if (tc.name === 'preview_order' && !pendingPreview) {
+          previewCalledThisTurn = true;
+        }
+        if (tc.name === 'preview_order' && pendingPreview && !isExplicitAffirmation(userMessage)) {
           previewCalledThisTurn = true;
         }
 
@@ -431,14 +457,6 @@ export async function runGenieTurn(
 
       if (step === maxSteps - 1) {
         finalText = llmRes.text || 'I checked your options and updated the cart. What would you like to do next?';
-      }
-    }
-
-    if (events?.onTextChunk && finalText) {
-      const tokens = finalText.match(/\S+\s*/g) ?? [finalText];
-      for (const tok of tokens) {
-        events.onTextChunk(tok);
-        await new Promise((r) => setTimeout(r, 12));
       }
     }
 

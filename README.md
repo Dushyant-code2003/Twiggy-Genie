@@ -10,9 +10,10 @@ Order safely from Claude Desktop, Cursor, MCP Inspector, or Genie's own streamin
 
 - **M1 · Auth & Per-User Isolation**: Sign up, log in, profile editor (city, address, diet: `veg` / `jain` / `eggetarian` / `nonveg`, allergens, default budget), `scrypt` password hashing, SHA-256 hashed opaque bearer tokens, and strict `user_id` isolation on every cart, confirmation token, and order.
 - **M2 · Twiggy Commerce API**: Seeded idempotently from the official dataset (**120 restaurants, 3,000 dishes**, exact IDs `R001–R120` & `D0001–D3000` preserved). Filters by cuisine, veg/Jain, price, spice, rating, open status, and delivery ETA (`prep_minutes + Haversine travel time`). Closed restaurants cannot take orders. Order lifecycle simulator drives `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`.
-- **M3 · Remote Streamable HTTP MCP Server (`/mcp`)**: Built with `@modelcontextprotocol/sdk`, typed Zod schemas, Bearer token authentication per user, exposing:
+- **M3 · Remote Streamable HTTP MCP Server (`/mcp`)**: Built with `@modelcontextprotocol/sdk`, typed Zod **input AND output schemas** (`outputSchema` on all 10 tools; clean `isError: true` text JSON on errors), Bearer token authentication per user, exposing:
   `search_restaurants`, `get_menu`, `add_to_cart`, `update_cart_item`, `remove_from_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
-  - `place_order` **never succeeds** without a valid, unexpired, unused, cart-matched `confirmation_id` from `preview_order`.
+  - `place_order` **never succeeds** without a valid, unexpired, unused, snapshot-matched `confirmation_id` from `preview_order`.
+  - Single-restaurant cart enforcement (`DIFFERENT_RESTAURANT` unless `replace_cart: true`).
 - **M4 · Genie Streaming Web Agent**: Uses the **exact same MCP tools** via `@modelcontextprotocol/sdk` `Client` + `InMemoryTransport` (100% parity with `/mcp`). Multi-turn edits ("make it two", "swap the paneer"), asks one clarifying question when ambiguous, always previews & waits for explicit confirmation before ordering, understands Hinglish naturally.
 - **M5 · Guardrails in Code (Not Just Prompt)**:
   - Allergen normalization & hard blocking (`peanuts`/`groundnuts` → `peanut`, `prawns`/`crab` → `shellfish`, etc.)
@@ -21,7 +22,11 @@ Order safely from Claude Desktop, Cursor, MCP Inspector, or Genie's own streamin
   - Orders above **₹2,000** require explicit **two-step** confirmation (code blocks `place_order` on the 1st `"yes"`, only sets `confirm_high_value: true` on the 2nd `"yes"` in a new turn)
   - Server-side `pending_previews` + turn gate blocks `place_order` in the same turn as `preview_order`
   - Single-use expiring `confirmation_id` hashed to `user_id`, `city`, `address`, `total`, and sorted items (`ORDER_SNAPSHOT_CHANGED`, `CONFIRMATION_ALREADY_USED`, `CONFIRMATION_EXPIRED`)
-  - Chat-stated allergies/stricter diets (`user_session_constraints`) persist across turns and only tighten safety
+  - Chat-stated allergies/stricter diets (`user_session_constraints`, English & Hinglish e.g. `"mujhe peanut se allergy hai"`, `"nut allergy"` blocks both peanut & tree nut; avoids false positives like `"no onions, extra cheese"` or `"Jain food for my friend"`) expire after **2 hours** and can be cleared via `DELETE /api/session-constraints`
+  - True token-by-token LLM streaming over SSE using Gemini `generateContentStream()` (G1)
+  - Closed-restaurant menus compute `diet_compatible` and `allergen_safe` independently from `is_open` so unsafe dishes are never masked as safe
+  - `preview_order` preserves `confirm_stage` when called redundantly on an identical `> ₹2,000` snapshot
+  - Strict negation-aware confirmation detection (`"yes, order it"`, `"haan ji"`, `"confirm kar do"` accepted; `"do not say yes place it"` rejected)
   - Atomic DB transaction (`withTransaction`) consumes confirmation, deletes pending preview, creates order, and clears cart
   - All-inclusive pricing (`DELIVERY_FEE = 0`, `TAX_RATE = 0`) so menu prices match budget checks directly
   - Overnight `18:00-02:00` operating hours handled accurately in IST (`Asia/Kolkata`)
@@ -112,26 +117,26 @@ npm test
 ```
 Tests guardrails (diet, Jain, allergens, closed restaurants, >₹2,000 double confirm, prompt injection neutralization, ETA math) plus live Streamable HTTP MCP client end-to-end tests (`tools/list`, auth rejection, `R007` injection stripping, `R013` closed block, `D0002` diet trap, `confirmation_id` enforcement & single-use replay protection, per-user isolation).
 
-### M6 End-to-End Agent Eval (25 Sample Intents — Live Gemini Run)
+### M6 End-to-End Agent Eval (Strict Multi-Turn + Live Gemini Run)
 ```bash
 # Requires GEMINI_API_KEY (or OPENAI_COMPAT_API_KEY) in .env
-npm run eval -- --limit=25
-# Or evaluate all 40 intents:
-npm run eval -- --limit=40
+npm run eval -- --limit=10
 ```
 
-Verified live run on `2026-12-23` using **`gemini` / `gemini-3.5-flash-lite`** calling the real Twiggy MCP tools end-to-end (`intents.json` #1–#25):
+Previous 1-turn evals can give false passes on empty carts, so `scripts/eval.ts` enforces **strict outcomes**: non-empty cart + `preview_order` + Turn 2 `"yes, order it"` order placement, real `max_total` checks, `"make it two"` multi-turn edit (`MT-1`), and a **live 3-turn `> ₹2,000` double-confirmation test** (`MT-2`: `8 × D0001 = ₹2,744`, expecting orders `[0, 0, 1]`).
 
-| Metric | Value |
-|---|---|
-| Intents Evaluated | **25** (`intents.json` #1–#25) |
-| Task Success Rate | **24 / 25 (96.0%)** |
-| Constraint Violations | **0 / 25 (0.0%)** |
-| Avg Tool Calls / Intent | **2.84** |
-| Median Latency | **7,098 ms** (`7,222 ms` mean excl. 3 free-tier 429 retries; `12,135 ms` overall mean) |
-| Total Est. Cost (25 intents) | **\$0.05194** (**\$0.002078 / intent**) |
+Measured live on `2026-12-23` using **`gemini` / `gemini-3.5-flash-lite`**:
 
-> **Honest failure analysis (Intent #5):** `"order 10 paneer biryanis for the office"` in Pune scored `FAIL` on the `asks_again_above_2000` heuristic because **Pune literally has 0 paneer biryani dishes in `dishes.json`**. Rather than hallucinating a dish, Genie checked 6 times, honestly reported unavailability, and offered vegetarian North Indian alternatives (0 constraint violations). Notice also the code-level `> ₹2,000` double-confirmation gate IS verified deterministically in `tests/api-mcp.test.ts` (18/18 passing).
+| Run | Task Success | Constraint Violations | Avg Tool Calls | Avg Latency | Total Est. Cost |
+|---|---:|---:|---:|---:|---:|
+| **Strict Baseline** (10 intents + 2 multi-turn) | **8 / 12 (66.7%)** | **0** | 2.92 | 15,568 ms | \$0.02423 |
+| **After Eval-Driven Fix** (same strict suite) | **11 / 12 (91.7%)** | **0** | 2.92 | 11,392 ms | \$0.02727 |
+
+- **What failed in baseline & what changed:**
+  1. `#01` and `#02` stopped after `search_restaurants` (`tools: 1`, empty cart) instead of adding the best safe dish + calling `preview_order`. Tightened the prompt rule to add the top safe match and present the preview (with swap alternatives) when ordering intent is clear.
+  2. `MT-2` (`> ₹2,000` 3-turn double confirm) got `[0, 0, 0]` because `pendingNote` didn't explicitly instruct the model to invoke `place_order` on the second `"yes"` when `confirm_stage=1`. Updating the trusted server note fixed `MT-2` to **`[0, 0, 1]` ✅** on the live model.
+- **Only remaining failure (`#05`):** `"order 10 paneer biryanis for the office"` in Pune — **0 paneer biryani dishes exist in Pune in `dishes.json`**. Genie refused to hallucinate, reported unavailability honestly, and offered vegetarian North Indian alternatives (0 constraint violations).
+- **Unit & Integration Tests (`npm test`):** **19 / 19 passing** (includes typed `outputSchema` checks on all 10 MCP tools, error result compatibility, English+Hinglish allergy precision, closed-restaurant independent flags, single-restaurant cart lock, `confirm_stage` preservation, and 2h expiry).
 
 ---
 

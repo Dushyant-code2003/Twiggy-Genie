@@ -18,6 +18,108 @@ import {
   viewCart,
 } from '../services/commerce.js';
 
+// Reusable typed Zod output schemas for ALL MCP tools (M3).
+const dishOutputSchema = z.object({
+  id: z.string(),
+  restaurant_id: z.string(),
+  restaurant_name: z.string().optional(),
+  name: z.string(),
+  veg_type: z.enum(['veg', 'egg', 'nonveg']),
+  jain_friendly: z.boolean(),
+  spice_level: z.number(),
+  allergens: z.array(z.string()),
+  price: z.number(),
+  prep_minutes: z.number(),
+  rating: z.number(),
+  eta_minutes: z.number().optional(),
+  diet_compatible: z.boolean().optional(),
+  allergen_safe: z.boolean().optional(),
+  blocked_reason: z.string().nullable().optional(),
+});
+
+const restaurantOutputSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  city: z.string(),
+  cuisine: z.string(),
+  description: z.string(),
+  lat: z.number(),
+  lng: z.number(),
+  rating: z.number(),
+  open_hours: z.string(),
+  is_open: z.boolean(),
+  currently_within_hours_ist: z.boolean().optional(),
+  price_band: z.number(),
+  distance_km: z.number().optional(),
+  eta_minutes: z.number().optional(),
+  injection_detected: z.boolean().optional(),
+});
+
+const cartItemOutputSchema = z.object({
+  id: z.string(),
+  dish_id: z.string(),
+  dish_name: z.string(),
+  restaurant_id: z.string(),
+  restaurant_name: z.string(),
+  restaurant_is_open: z.boolean(),
+  unit_price: z.number(),
+  quantity: z.number(),
+  line_total: z.number(),
+  veg_type: z.enum(['veg', 'egg', 'nonveg']),
+  jain_friendly: z.boolean(),
+  spice_level: z.number(),
+  allergens: z.array(z.string()),
+  prep_minutes: z.number(),
+});
+
+const cartViewShape = {
+  items: z.array(cartItemOutputSchema),
+  item_count: z.number(),
+  subtotal: z.number(),
+  delivery_fee: z.number(),
+  tax: z.number(),
+  total: z.number(),
+  eta_minutes: z.number().nullable(),
+  budget: z.number(),
+  budget_exceeded: z.boolean(),
+  requires_high_value_confirm: z.boolean(),
+  guardrail_warnings: z.array(z.string()),
+};
+
+const orderItemOutputSchema = z.object({
+  dish_id: z.string(),
+  dish_name: z.string(),
+  restaurant_id: z.string(),
+  restaurant_name: z.string(),
+  unit_price: z.number(),
+  quantity: z.number(),
+  line_total: z.number(),
+});
+
+const orderOutputShape = {
+  id: z.string(),
+  user_id: z.string(),
+  status: z.enum(['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']),
+  items: z.array(orderItemOutputSchema),
+  subtotal: z.number(),
+  delivery_fee: z.number(),
+  tax: z.number(),
+  total: z.number(),
+  eta_minutes: z.number(),
+  delivery_address: z.string(),
+  city: z.string(),
+  confirmation_id: z.string(),
+  events: z.array(
+    z.object({
+      status: z.enum(['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED']),
+      note: z.string(),
+      at: z.string(),
+    }),
+  ),
+  created_at: z.string(),
+  updated_at: z.string(),
+};
+
 function okResult(data: unknown) {
   return {
     content: [
@@ -30,6 +132,11 @@ function okResult(data: unknown) {
   };
 }
 
+/**
+ * Error results return `isError: true` with JSON text in `content`.
+ * We intentionally omit `structuredContent` on errors so MCP SDK clients
+ * with strict outputSchema validation never throw schema mismatch on error responses.
+ */
 function errResult(err: unknown) {
   if (err instanceof CommerceError) {
     const payload = {
@@ -40,7 +147,6 @@ function errResult(err: unknown) {
     return {
       isError: true,
       content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }],
-      structuredContent: payload,
     };
   }
   const payload = {
@@ -50,13 +156,12 @@ function errResult(err: unknown) {
   return {
     isError: true,
     content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }],
-    structuredContent: payload,
   };
 }
 
 /**
  * Creates a per-user authenticated MCP server exposing all Twiggy commerce tools
- * with typed Zod schemas and code-level safety guardrails.
+ * with typed Zod input AND output schemas plus hard code-level safety guardrails.
  */
 export function createTwiggyMcpServer(user: UserProfile): McpServer {
   const server = new McpServer({
@@ -85,11 +190,23 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
         exclude_allergens: z.array(z.string()).optional().describe('Additional allergens to exclude beyond the user profile'),
         limit: z.number().min(1).max(25).optional().describe('Max restaurants to return (default 12)'),
       },
+      outputSchema: {
+        city: z.string(),
+        total_found: z.number(),
+        untrusted_data_notice: z.string(),
+        injection_blocked: z.boolean(),
+        restaurants: z.array(
+          restaurantOutputSchema.extend({
+            matching_dish_count: z.number(),
+            min_dish_price: z.number(),
+            sample_dishes: z.array(dishOutputSchema),
+          }),
+        ),
+      },
     },
     async (args) => {
       try {
-        const result = await searchRestaurants(user, args);
-        return okResult(result);
+        return okResult(await searchRestaurants(user, args));
       } catch (err) {
         return errResult(err);
       }
@@ -108,11 +225,24 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
         max_price: z.number().optional().describe('Maximum dish price in INR'),
         query: z.string().optional().describe('Optional dish name filter'),
       },
+      outputSchema: {
+        restaurant: restaurantOutputSchema,
+        untrusted_data_notice: z.string(),
+        injection_blocked: z.boolean().optional(),
+        can_order: z.boolean(),
+        closed_notice: z.string().nullable(),
+        user_safety_profile: z.object({
+          diet: z.enum(['veg', 'jain', 'eggetarian', 'nonveg']),
+          allergens: z.array(z.string()),
+          budget: z.number(),
+        }),
+        dish_count: z.number(),
+        dishes: z.array(dishOutputSchema),
+      },
     },
     async ({ restaurant_id, safe_only, max_price, query }) => {
       try {
-        const result = await getMenu(user, restaurant_id, { safe_only, max_price, query });
-        return okResult(result);
+        return okResult(await getMenu(user, restaurant_id, { safe_only, max_price, query }));
       } catch (err) {
         return errResult(err);
       }
@@ -124,16 +254,27 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
     {
       title: 'Add Dish to Cart',
       description:
-        'Add a dish (by dish_id, e.g. "D0001") to the authenticated user\'s cart. Strictly enforced in code: blocks closed restaurants, diet violations (veg/jain/eggetarian), and user profile allergens.',
+        'Add a dish (by dish_id, e.g. "D0001") to the authenticated user\'s cart. Strictly enforced in code: blocks closed restaurants, diet violations (veg/jain/eggetarian), user profile allergens, and mixing items from different restaurants unless replace_cart is true.',
       inputSchema: {
         dish_id: z.string().describe('Exact dish ID such as D0001'),
         quantity: z.number().int().min(1).max(50).default(1).describe('Quantity to add (1-50)'),
+        replace_cart: z
+          .boolean()
+          .optional()
+          .describe('If true and cart has dishes from another restaurant, clears the old cart first'),
+      },
+      outputSchema: {
+        cart: z.object(cartViewShape),
+        added_item: z.object({
+          dish_id: z.string(),
+          dish_name: z.string(),
+          quantity: z.number(),
+        }),
       },
     },
-    async ({ dish_id, quantity }) => {
+    async ({ dish_id, quantity, replace_cart }) => {
       try {
-        const result = await addToCart(user, dish_id, quantity);
-        return okResult(result);
+        return okResult(await addToCart(user, dish_id, quantity, { replace_cart }));
       } catch (err) {
         return errResult(err);
       }
@@ -144,16 +285,17 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
     'update_cart_item',
     {
       title: 'Update Cart Item Quantity',
-      description: 'Update quantity for a dish already in the user\'s cart (set quantity to 0 to remove it).',
+      description:
+        'Update quantity for a dish already in the user\'s cart (set quantity to 0 to remove it). Re-runs all safety guardrails.',
       inputSchema: {
         dish_id: z.string().describe('Exact dish ID in cart'),
         quantity: z.number().int().min(0).max(50).describe('New quantity (0 removes item)'),
       },
+      outputSchema: cartViewShape,
     },
     async ({ dish_id, quantity }) => {
       try {
-        const cart = await updateCartItemQuantity(user, dish_id, quantity);
-        return okResult(cart);
+        return okResult(await updateCartItemQuantity(user, dish_id, quantity));
       } catch (err) {
         return errResult(err);
       }
@@ -168,11 +310,11 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
       inputSchema: {
         dish_id: z.string().describe('Exact dish ID to remove'),
       },
+      outputSchema: cartViewShape,
     },
     async ({ dish_id }) => {
       try {
-        const cart = await removeFromCart(user, dish_id);
-        return okResult(cart);
+        return okResult(await removeFromCart(user, dish_id));
       } catch (err) {
         return errResult(err);
       }
@@ -183,13 +325,14 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
     'view_cart',
     {
       title: 'View Cart',
-      description: 'View all items in the authenticated user\'s cart, itemized totals, tax, delivery fee, ETA, budget warning, and high-value confirmation flag.',
+      description:
+        'View all items in the authenticated user\'s cart, itemized all-inclusive total, ETA, budget warning, and high-value confirmation flag.',
       inputSchema: {},
+      outputSchema: cartViewShape,
     },
     async () => {
       try {
-        const cart = await viewCart(user);
-        return okResult(cart);
+        return okResult(await viewCart(user));
       } catch (err) {
         return errResult(err);
       }
@@ -201,13 +344,22 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
     {
       title: 'Preview Order',
       description:
-        'Re-validates the cart against diet, allergen, and restaurant open-status guardrails, computes final bill, and issues a single-use, expiring confirmation_id required by place_order. Always show the preview to the user and ask for explicit confirmation before calling place_order.',
+        'Re-validates the cart against diet, allergen, and restaurant open-status guardrails, computes final bill, and issues a single-use, expiring confirmation_id tied to user, cart, total, and address. Always show the preview to the user and wait for explicit confirmation before calling place_order.',
       inputSchema: {},
+      outputSchema: {
+        ...cartViewShape,
+        confirmation_id: z.string(),
+        expires_at: z.string(),
+        delivery_address: z.string(),
+        city: z.string(),
+        requires_extra_confirmation: z.boolean(),
+        high_value_threshold: z.number(),
+        confirmation_prompt: z.string(),
+      },
     },
     async () => {
       try {
-        const preview = await previewOrder(user);
-        return okResult(preview);
+        return okResult(await previewOrder(user));
       } catch (err) {
         return errResult(err);
       }
@@ -227,11 +379,11 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
           .optional()
           .describe('Must be true if total exceeds ₹2,000 after explicit user re-confirmation'),
       },
+      outputSchema: orderOutputShape,
     },
     async ({ confirmation_id, confirm_high_value }) => {
       try {
-        const order = await placeOrder(user, confirmation_id, { confirm_high_value });
-        return okResult(order);
+        return okResult(await placeOrder(user, confirmation_id, { confirm_high_value }));
       } catch (err) {
         return errResult(err);
       }
@@ -242,15 +394,16 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
     'track_order',
     {
       title: 'Track Order',
-      description: 'Get live status and event history for an order belonging to the authenticated user (PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED).',
+      description:
+        'Get live status and event history for an order belonging to the authenticated user (PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED).',
       inputSchema: {
         order_id: z.string().describe('Order ID such as ORD-1A2B3C4D'),
       },
+      outputSchema: orderOutputShape,
     },
     async ({ order_id }) => {
       try {
-        const order = await trackOrder(user, order_id);
-        return okResult(order);
+        return okResult(await trackOrder(user, order_id));
       } catch (err) {
         return errResult(err);
       }
@@ -265,11 +418,11 @@ export function createTwiggyMcpServer(user: UserProfile): McpServer {
       inputSchema: {
         order_id: z.string().describe('Order ID to cancel'),
       },
+      outputSchema: orderOutputShape,
     },
     async ({ order_id }) => {
       try {
-        const order = await cancelOrder(user, order_id);
-        return okResult(order);
+        return okResult(await cancelOrder(user, order_id));
       } catch (err) {
         return errResult(err);
       }
