@@ -1,0 +1,148 @@
+@import "tailwindcss";
+
+:root {
+  --spatial-bg: #f6f4ef;
+  --spatial-glass: rgba(255, 255, 255, 0.62);
+  --spatial-glass-strong: rgba(255, 255, 255, 0.78);
+  --spatial-glass-soft: rgba(255, 255, 255, 0.44);
+  --spatial-border: rgba(255, 255, 255, 0.85);
+  --spatial-border-subtle: rgba(15, 23, 42, 0.08);
+  --spatial-ink: #171923;
+  --spatial-muted: #5a6275;
+  --saffron: #ea580c;
+  --saffron-soft: #ffedd5;
+  --emerald: #059669;
+  --emerald-soft: #d1fae5;
+  --amber: #d97706;
+  --rose: #e11d48;
+  --shadow-spatial: 0 20px 50px -20px rgba(23, 25, 35, 0.14),
+    0 4px 16px -4px rgba(23, 25, 35, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+  --shadow-pill: 0 12px 32px -12px rgba(23, 25, 35, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--spatial-ink);
+  background: var(--spatial-bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+}
+
+/* Spatial ambient light-field canvas */
+.spatial-canvas {
+  position: relative;
+  min-height: 100%;
+  background:
+    radial-gradient(ellipse 60% 50% at 12% 10%, rgba(255, 214, 170, 0.62) 0%, transparent 60%),
+    radial-gradient(ellipse 52% 48% at 88% 14%, rgba(167, 243, 208, 0.48) 0%, transparent 58%),
+    radial-gradient(ellipse 55% 45% at 78% 88%, rgba(224, 231, 255, 0.56) 0%, transparent 62%),
+    radial-gradient(ellipse 46% 42% at 22% 84%, rgba(254, 215, 170, 0.4) 0%, transparent 58%),
+    linear-gradient(145deg, #fbf9f5 0%, #f3f1eb 52%, #eef2f6 100%);
+  overflow-x: hidden;
+}
+
+.spatial-aura {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 9999px;
+  filter: blur(72px);
+  opacity: 0.55;
+  z-index: 0;
+  animation: auraFloat 18s ease-in-out infinite alternate;
+}
+
+@keyframes auraFloat {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(28px, -22px, 0) scale(1.08);
+  }
+}
+
+.glass-panel {
+  background: var(--spatial-glass);
+  backdrop-filter: blur(26px) saturate(165%);
+  -webkit-backdrop-filter: blur(26px) saturate(165%);
+  border: 1px solid var(--spatial-border);
+  box-shadow: var(--shadow-spatial);
+}
+
+.glass-panel-strong {
+  background: var(--spatial-glass-strong);
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: var(--shadow-spatial);
+}
+
+.glass-soft {
+  background: var(--spatial-glass-soft);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+}
+
+.glass-pill {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow: var(--shadow-pill);
+}
+
+.spatial-tilt {
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.spatial-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(23, 25, 35, 0.14) transparent;
+}
+.spatial-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.spatial-scroll::-webkit-scrollbar-thumb {
+  background: rgba(23, 25, 35, 0.14);
+  border-radius: 999px;
+}
+.spatial-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes pulseRing {
+  0% {
+    box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.42);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(234, 88, 12, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(234, 88, 12, 0);
+  }
+}
+
+.voice-pulse {
+  animation: pulseRing 1.4s infinite;
+}

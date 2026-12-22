@@ -1,0 +1,11 @@
+{
+  "name": "Twiggy Genie",
+  "short_name": "Twiggy Genie",
+  "description": "AI food ordering over Streamable HTTP MCP with code-level safety guardrails",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f4ef",
+  "theme_color": "#ea580c",
+  "orientation": "portrait-primary",
+  "icons": []
+}
