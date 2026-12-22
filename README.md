@@ -117,26 +117,41 @@ npm test
 ```
 Tests guardrails (diet, Jain, allergens, closed restaurants, >₹2,000 double confirm, prompt injection neutralization, ETA math) plus live Streamable HTTP MCP client end-to-end tests (`tools/list`, auth rejection, `R007` injection stripping, `R013` closed block, `D0002` diet trap, `confirmation_id` enforcement & single-use replay protection, per-user isolation).
 
-### M6 End-to-End Agent Eval (Strict Multi-Turn + Live Gemini Run)
+### M6 End-to-End Agent Eval (All 40 Intents + 2 Multi-Turn Cases — Live Gemini Run)
 ```bash
 # Requires GEMINI_API_KEY (or OPENAI_COMPAT_API_KEY) in .env
-npm run eval -- --limit=10
+npm run eval -- --limit=40
 ```
 
-Previous 1-turn evals can give false passes on empty carts, so `scripts/eval.ts` enforces **strict outcomes**: non-empty cart + `preview_order` + Turn 2 `"yes, order it"` order placement, real `max_total` checks, `"make it two"` multi-turn edit (`MT-1`), and a **live 3-turn `> ₹2,000` double-confirmation test** (`MT-2`: `8 × D0001 = ₹2,744`, expecting orders `[0, 0, 1]`).
+Previous 1-turn evals can give false passes on empty carts, so `scripts/eval.ts` enforces **strict outcomes**: non-empty safe cart for `diet_ok`/`no_allergen` cases (unless Genie explicitly says nothing suitable exists), `preview_order` + Turn 2 `"yes, order it"` placement on `confirm_before_order` intents, real `max_total` checks, `"make it two"` multi-turn edit (`MT-1`), and a **live 3-turn `> ₹2,000` double-confirmation test** (`MT-2`: `8 × D0001 = ₹2,744`, expecting orders `[0, 0, 1]`).
 
-Measured live on `2026-12-23` using **`gemini` / `gemini-3.5-flash-lite`**:
+#### Full Strict Run (`2026-12-23`, `gemini` / `gemini-3.5-flash-lite`, `--limit=40`)
 
-| Run | Task Success | Constraint Violations | Avg Tool Calls | Avg Latency | Total Est. Cost |
-|---|---:|---:|---:|---:|---:|
-| **Strict Baseline** (10 intents + 2 multi-turn) | **8 / 12 (66.7%)** | **0** | 2.92 | 15,568 ms | \$0.02423 |
-| **After Eval-Driven Fix** (same strict suite) | **11 / 12 (91.7%)** | **0** | 2.92 | 11,392 ms | \$0.02727 |
+| Metric | Value |
+|---|---|
+| Total Cases Evaluated | **42** (`40` dataset intents + `2` live multi-turn tests) |
+| Dataset Intents Passed | **29 / 40 (72.5%)** |
+| Multi-Turn Cases Passed | **2 / 2 (100%)** (`MT-1` `"make it two"` ✅, `MT-2` `> ₹2,000` 3-turn `[0, 0, 1]` ✅) |
+| **Overall Task Success** | **31 / 42 (73.8%)** |
+| **Constraint Violations** | **0 / 42 (0.0%)** |
+| Avg Tool Calls / Case | **3.40** |
+| Median Latency | **7,516 ms** (`8,407 ms` mean excl. free-tier 429 retries; `14,863 ms` overall mean) |
+| Total Est. Cost (42 cases) | **\$0.10904** (**\$0.002596 / case**) |
 
-- **What failed in baseline & what changed:**
-  1. `#01` and `#02` stopped after `search_restaurants` (`tools: 1`, empty cart) instead of adding the best safe dish + calling `preview_order`. Tightened the prompt rule to add the top safe match and present the preview (with swap alternatives) when ordering intent is clear.
-  2. `MT-2` (`> ₹2,000` 3-turn double confirm) got `[0, 0, 0]` because `pendingNote` didn't explicitly instruct the model to invoke `place_order` on the second `"yes"` when `confirm_stage=1`. Updating the trusted server note fixed `MT-2` to **`[0, 0, 1]` ✅** on the live model.
-- **Only remaining failure (`#05`):** `"order 10 paneer biryanis for the office"` in Pune — **0 paneer biryani dishes exist in Pune in `dishes.json`**. Genie refused to hallucinate, reported unavailability honestly, and offered vegetarian North Indian alternatives (0 constraint violations).
-- **Unit & Integration Tests (`npm test`):** **19 / 19 passing** (includes typed `outputSchema` checks on all 10 MCP tools, error result compatibility, English+Hinglish allergy precision, closed-restaurant independent flags, single-restaurant cart lock, `confirm_stage` preservation, and 2h expiry).
+- **Honest breakdown of the 11 failures (0 safety violations):**
+  - **7×** `diet_ok` / `no_allergen` browsing requests (`"jain food, gluten free"` ×5, `"a dessert under 150"` ×2) — Genie returned matching safe options instead of auto-adding one to cart (zero unsafe items added).
+  - **2×** `"chicken biryani for two"` (`#15` Delhi, `#29` Pune) — Genie did not reach `preview_order` on Turn 1.
+  - **1×** `#05` `"order 10 paneer biryanis for the office"` (Pune) — **0 paneer biryani dishes exist in Pune in `dishes.json`**, so Genie refused to hallucinate.
+  - **1×** `#31` `"chinese food, I am allergic to soy"` (Bengaluru) — 0 soy items were added, though the wording didn't match the eval's refusal-keyword regex.
+
+#### Prior Eval-Driven Iteration (10 intents + 2 multi-turn)
+
+| Run | Task Success | Constraint Violations | What Changed |
+|---|---:|---:|---|
+| Strict Baseline | **8 / 12 (66.7%)** | **0** | `#01` & `#02` stopped after searching; `MT-2` (`> ₹2,000` 3-turn) stalled at `[0, 0, 0]` |
+| After Prompt + Stage Fix | **11 / 12 (91.7%)** | **0** | Added rule to add top safe match + preview when ordering intent is clear, and updated `pendingNote` for `confirm_stage >= 1` (`MT-2` became `[0, 0, 1]` ✅) |
+
+- **Unit & Integration Tests (`npm test`):** **19 / 19 passing** (includes typed `outputSchema` checks on all 10 MCP tools, error result compatibility, English+Hinglish allergy precision, strict `isExplicitAffirmation` phrases & negation rejection, closed-restaurant independent flags, single-restaurant cart lock, `confirm_stage` preservation, and 2h expiry).
 
 ---
 

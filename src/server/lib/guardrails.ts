@@ -296,19 +296,46 @@ export function mergeStrictDiet(profileDiet: DietType, chatDiet?: DietType | nul
  * Strict confirmation detector.
  * Rejects any message containing negation/hesitation (e.g. "do not say yes place it",
  * "don't place it", "no", "not yet", "cancel", "nahi", "mat").
- * Accepts natural English & Hinglish affirmations ("yes", "yes, order it", "haan ji", "confirm kar do").
+ * Accepts natural English & Hinglish affirmations (including "ok go ahead",
+ * "yes please place the order", "yes, place it please", "yes go ahead and place it",
+ * "yes, order it", "haan ji", "confirm kar do").
  */
 export function isExplicitAffirmation(text: string): boolean {
-  const cleaned = text.trim().toLowerCase().replace(/[!.,?]+$/g, '').replace(/\s+/g, ' ');
+  const cleaned = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.,!?]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (!cleaned) return false;
+
+  // Reject immediately if any negation, hesitation, or change-of-mind marker is present.
   if (
-    /\b(?:do\s+not|don'?t|dont|not|never|no|nope|nahi|nah|mat|ruk|stop|cancel|wait|hold|instead|change|maybe|later|skip)\b/.test(
+    /\b(?:do\s+not|don'?t|dont|not|never|no|nope|nahi|nah|mat|ruk|stop|cancel|wait|hold|instead|change|maybe|later|skip|without|except|actually)\b/.test(
       cleaned,
     )
   ) {
     return false;
   }
-  return /^(?:yes|yep|yeah|yup|sure|ok|okay|confirm|confirmed|go ahead|place it|place order|place the order|order it|proceed|approved|do it|haan|haan ji|ha ji|hanji|ji haan|haan kar do|ha kar do|kar do|confirm kar do|order kar do|place kar do|yes,?\s+(?:please|confirm|place|order|go ahead|proceed)(?:\s+(?:it|the order|my order|order|this|now))?|yes i confirm(?:\s+over\s+2,?000)?|i confirm(?:\s+the order|\s+over\s+2,?000)?)$/.test(
-    cleaned,
-  );
+
+  // Must be a short confirmation command (avoid matching long ordering requests like "yes and add 2 naans").
+  const words = cleaned.split(' ');
+  if (words.length > 9) return false;
+
+  // Reject if message introduces new shopping/search/edit verbs.
+  if (/\b(?:add|search|find|show|swap|remove|replace|biryani|dosa|paneer|curry|pizza|rice|under|spicy)\b/.test(cleaned)) {
+    return false;
+  }
+
+  // Must contain an explicit affirmative or ordering-confirmation token.
+  const hasAffirmative =
+    /\b(?:yes|yep|yeah|yup|sure|ok|okay|confirm|confirmed|approved|proceed|haan|hanji|kar\s+do|go\s+ahead|place\s+(?:it|order|the\s+order|my\s+order)|order\s+it|do\s+it)\b/.test(
+      cleaned,
+    );
+  if (!hasAffirmative) return false;
+
+  // Every word must belong to the clean confirmation vocabulary.
+  const allowedWord =
+    /^(?:yes|yep|yeah|yup|sure|ok|okay|please|kindly|confirm|confirmed|approved|proceed|go|ahead|and|place|order|it|this|that|the|my|now|do|i|over|2000|2|000|for|me|haan|ha|ji|hanji|kar|do|bhai|yaar)$/;
+  return words.every((w) => allowedWord.test(w));
 }

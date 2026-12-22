@@ -117,15 +117,20 @@ describe('Guardrails & Safety (M5)', () => {
   it('recognizes natural English/Hinglish confirmations and rejects negations', () => {
     expect(isExplicitAffirmation('yes')).toBe(true);
     expect(isExplicitAffirmation('yes, order it')).toBe(true);
+    expect(isExplicitAffirmation('ok go ahead')).toBe(true);
+    expect(isExplicitAffirmation('yes please place the order')).toBe(true);
+    expect(isExplicitAffirmation('yes, place it please')).toBe(true);
+    expect(isExplicitAffirmation('yes go ahead and place it')).toBe(true);
     expect(isExplicitAffirmation('Yes, confirm!')).toBe(true);
     expect(isExplicitAffirmation('haan ji')).toBe(true);
     expect(isExplicitAffirmation('confirm kar do')).toBe(true);
     expect(isExplicitAffirmation('haan kar do')).toBe(true);
 
-    // Must reject negations & ambiguous phrases
+    // Must reject negations, edits & ambiguous phrases
     expect(isExplicitAffirmation('do not say yes place it')).toBe(false);
     expect(isExplicitAffirmation("don't place it")).toBe(false);
     expect(isExplicitAffirmation('no, cancel')).toBe(false);
+    expect(isExplicitAffirmation('yes and add 2 naans')).toBe(false);
     expect(isExplicitAffirmation('order 10 paneer biryanis')).toBe(false);
     expect(isExplicitAffirmation('maybe later')).toBe(false);
   });
