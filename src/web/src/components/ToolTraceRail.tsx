@@ -52,9 +52,8 @@ export const ToolTraceRail: React.FC<ToolTraceRailProps> = ({ traces, onClear })
         {traces.length === 0 ? (
           <div className="glass-soft flex h-full flex-col items-center justify-center rounded-2xl p-5 text-center">
             <ShieldCheck className="mb-2 h-7 w-7 text-emerald-500/70" />
-            <p className="text-xs font-semibold text-slate-700">Zero hidden magic</p>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-              Every MCP tool call, guardrail block, confirmation ID, and neutralized prompt injection appears here live.
+              Genie's steps and any blocked actions appear here.
             </p>
           </div>
         ) : (

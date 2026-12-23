@@ -240,7 +240,7 @@ export const ExploreDrawer: React.FC<ExploreDrawerProps> = ({
                 )}
                 {selectedRest.injection_detected && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white">
-                    <ShieldCheck className="h-3 w-3" /> Verified description
+                    <ShieldCheck className="h-3 w-3" /> Hidden instructions removed
                   </span>
                 )}
               </div>
@@ -444,7 +444,7 @@ export const ExploreDrawer: React.FC<ExploreDrawerProps> = ({
                       {rest.injection_detected && (
                         <div className="absolute bottom-2 left-2.5">
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 text-[9.5px] font-bold text-white shadow">
-                            <ShieldCheck className="h-3 w-3" /> Safe info
+                            <ShieldCheck className="h-3 w-3" /> Hidden instructions removed
                           </span>
                         </div>
                       )}
