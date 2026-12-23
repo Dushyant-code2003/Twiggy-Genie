@@ -43,10 +43,10 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({
               key={r}
               type="button"
               onClick={() => onNavigate(r)}
-              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 transition-all ${
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 ${
                 active
                   ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-500 active:scale-95 hover:text-slate-900'
+                  : 'text-slate-600 active:scale-95 hover:text-slate-900'
               }`}
             >
               <div className="relative">

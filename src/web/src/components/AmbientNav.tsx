@@ -88,10 +88,10 @@ export const AmbientNav: React.FC<AmbientNavProps> = ({
               key={r}
               type="button"
               onClick={() => onNavigate(r)}
-              className={`relative flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+              className={`relative flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold ${
                 active
                   ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-white/60 hover:text-slate-900'
+                  : 'text-slate-700 hover:bg-white/60 hover:text-slate-900'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />

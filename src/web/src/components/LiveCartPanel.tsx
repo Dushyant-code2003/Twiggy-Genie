@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { CartView, Order, OrderStatus } from '../../../shared/types';
 import { HIGH_VALUE_THRESHOLD } from '../../../shared/types';
+import { getDishImage, HERO_POSTER } from '../lib/media';
 
 interface LiveCartPanelProps {
   cart: CartView | null;
@@ -88,35 +89,46 @@ export const LiveCartPanel: React.FC<LiveCartPanelProps> = ({
         {/* Cart Items */}
         <div className="spatial-scroll flex-1 space-y-2 overflow-y-auto pr-1">
           {!cart || cart.items.length === 0 ? (
-            <div className="glass-soft flex h-full flex-col items-center justify-center rounded-2xl p-5 text-center">
-              <ShoppingBag className="mb-2 h-8 w-8 text-slate-300" />
-              <p className="text-xs font-semibold text-slate-600">Your cart is empty</p>
-              <p className="mt-1 text-[11px] text-slate-400">
-                Ask Genie to find dishes or browse the Explore tab.
+            <div className="glass-soft flex h-full flex-col items-center justify-center rounded-2xl p-4 text-center">
+              <div className="mb-3 h-24 w-full overflow-hidden rounded-2xl shadow-sm">
+                <img
+                  src={HERO_POSTER}
+                  alt="Fresh Indian food ready to order"
+                  className="h-full w-full object-cover opacity-85"
+                />
+              </div>
+              <p className="text-xs font-bold text-slate-700">Your cart is empty</p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Tap a food poster in Genie or browse 120 kitchens in Explore.
               </p>
             </div>
           ) : (
             cart.items.map((item) => (
               <div
                 key={item.dish_id}
-                className="glass-soft rounded-2xl border border-white/80 p-3 transition hover:bg-white/70"
+                className="glass-soft rounded-2xl border border-white/80 p-2.5 transition hover:bg-white/75"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5">
+                  <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl shadow-sm">
+                    <img
+                      src={getDishImage(item.dish_name)}
+                      alt={item.dish_name}
+                      className="h-full w-full object-cover"
+                    />
+                    <span
+                      className={`absolute left-1 top-1 h-2 w-2 rounded-full border border-white ${
+                        item.veg_type === 'veg'
+                          ? 'bg-emerald-500'
+                          : item.veg_type === 'egg'
+                            ? 'bg-amber-500'
+                            : 'bg-rose-500'
+                      }`}
+                    />
+                  </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          item.veg_type === 'veg'
-                            ? 'bg-emerald-500'
-                            : item.veg_type === 'egg'
-                              ? 'bg-amber-500'
-                              : 'bg-rose-500'
-                        }`}
-                      />
-                      <span className="truncate text-xs font-semibold text-slate-900">
-                        {item.dish_name}
-                      </span>
-                    </div>
+                    <span className="block truncate text-xs font-semibold text-slate-900">
+                      {item.dish_name}
+                    </span>
                     <div className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-slate-500">
                       <span className="truncate">{item.restaurant_name}</span>
                       {item.jain_friendly && (
@@ -125,13 +137,14 @@ export const LiveCartPanel: React.FC<LiveCartPanelProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700">
+                    <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700">
                       <ShieldCheck className="h-3 w-3" />
                       Safe for profile
                     </div>
                   </div>
                   <button
                     type="button"
+                    aria-label="Remove item"
                     onClick={() => onRemoveItem(item.dish_id)}
                     disabled={busy}
                     className="text-slate-300 transition hover:text-rose-500"

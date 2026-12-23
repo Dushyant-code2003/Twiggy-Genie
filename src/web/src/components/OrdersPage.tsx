@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type { Order, OrderStatus } from '../../../shared/types';
+import { getDishImage, HERO_POSTER } from '../lib/media';
 import type { PreferenceSummary } from '../lib/types';
 
 interface OrdersPageProps {
@@ -95,19 +96,33 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
         )}
 
         {orders.length === 0 ? (
-          <div className="glass-soft flex flex-col items-center justify-center rounded-3xl py-16 px-6 text-center">
-            <PackageCheck className="mb-3 h-10 w-10 text-slate-300" />
-            <h2 className="font-display text-sm font-bold text-slate-700">No orders yet</h2>
-            <p className="mt-1 max-w-xs text-xs text-slate-500">
-              Place your first safe order with Genie or Explore 120 restaurants to watch live SSE status updates here.
-            </p>
-            <button
-              type="button"
-              onClick={onExplore}
-              className="mt-4 rounded-full bg-slate-900 px-5 py-2 text-xs font-bold text-white hover:bg-orange-600"
-            >
-              Browse Restaurants
-            </button>
+          <div className="glass-soft overflow-hidden rounded-3xl">
+            <div className="relative h-44 w-full overflow-hidden">
+              <img
+                src={HERO_POSTER}
+                alt="Fresh Indian feast"
+                className="h-full w-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
+              <div className="absolute inset-x-5 bottom-4 text-white">
+                <h2 className="font-display text-lg font-extrabold">No orders yet</h2>
+                <p className="mt-0.5 max-w-sm text-xs text-white/85">
+                  Place your first safe order to watch live SSE status updates glide from kitchen to doorstep.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <span className="text-xs font-medium text-slate-600">
+                Ready to explore 120 kitchens &amp; 3,000 dishes?
+              </span>
+              <button
+                type="button"
+                onClick={onExplore}
+                className="rounded-full bg-slate-900 px-5 py-2 text-xs font-bold text-white hover:bg-orange-600"
+              >
+                Browse Restaurants
+              </button>
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -184,13 +199,20 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
                     </p>
                   )}
 
-                  <div className="mt-3 space-y-1 text-xs text-slate-700">
+                  <div className="mt-3 space-y-1.5 text-xs text-slate-700">
                     {order.items.map((item) => (
-                      <div key={`${order.id}-${item.dish_id}`} className="flex justify-between">
-                        <span className="truncate pr-2">
-                          {item.quantity}× {item.dish_name}{' '}
-                          <span className="text-[10.5px] text-slate-400">({item.restaurant_name})</span>
-                        </span>
+                      <div key={`${order.id}-${item.dish_id}`} className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <img
+                            src={getDishImage(item.dish_name)}
+                            alt={item.dish_name}
+                            className="h-7 w-7 shrink-0 rounded-lg object-cover shadow-sm"
+                          />
+                          <span className="truncate">
+                            {item.quantity}× {item.dish_name}{' '}
+                            <span className="text-[10.5px] text-slate-400">({item.restaurant_name})</span>
+                          </span>
+                        </div>
                         <span className="shrink-0 font-semibold">₹{item.line_total}</span>
                       </div>
                     ))}

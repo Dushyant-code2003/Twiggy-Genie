@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Mic,
   MicOff,
@@ -9,6 +10,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ChatMessage, Order, OrderPreview, UserProfile } from '../../../shared/types';
+import { CUISINE_LIST, CUISINE_MEDIA, FEATURED_POSTERS, HERO_POSTER } from '../lib/media';
 import type { PreferenceSummary } from '../lib/types';
 import { isVoiceInputSupported, startVoiceListening } from '../lib/voice';
 
@@ -124,28 +126,20 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
     });
   };
 
-  const quickPrompts = [
-    'Order something spicy under ₹300 in 30 minutes',
-    'Show me safe dinner options near me',
-    'Something nice',
-    'Order 10 paneer biryanis for the office',
-    ...(preferences?.suggestion_text ? [preferences.suggestion_text] : []),
-  ];
-
   return (
-    <section className="glass-panel-strong flex h-full flex-col rounded-[28px] p-4 md:p-5">
-      {/* Header */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/60 pb-3">
+    <section className="glass-panel-strong flex h-full min-h-0 flex-col rounded-[28px] p-3.5 md:p-4">
+      {/* Compact Header */}
+      <div className="mb-2.5 flex items-center justify-between gap-2 border-b border-slate-200/60 pb-2.5">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 via-amber-500 to-rose-500 text-white shadow-md shadow-orange-500/20">
-            <Sparkles className="h-4.5 w-4.5" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-2xl bg-gradient-to-br from-orange-500 via-amber-500 to-rose-500 text-white shadow-md shadow-orange-500/20">
+            <Sparkles className="h-4 w-4" />
           </div>
           <div>
             <h1 className="font-display text-sm font-extrabold tracking-tight text-slate-900">
               Genie Assistant
             </h1>
-            <p className="text-[11px] text-slate-500">
-              Orders safely via MCP · {user.diet.toUpperCase()}
+            <p className="text-[10.5px] text-slate-500">
+              {user.city} · {user.diet.toUpperCase()}
               {user.allergens.length > 0 ? ` · No ${user.allergens.join(', ')}` : ''}
             </p>
           </div>
@@ -160,7 +154,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
               Traces ({traceCount})
             </button>
           )}
-          <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/90 px-2.5 py-1 text-[10.5px] font-bold text-emerald-800 sm:inline-flex">
+          <span className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/90 px-2.5 py-1 text-[10px] font-bold text-emerald-800 sm:inline-flex">
             <ShieldCheck className="h-3.5 w-3.5" />
             Guardrails Active
           </span>
@@ -168,47 +162,144 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
       </div>
 
       {!llmConfigured && (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-900">
-          <div>
-            <strong>LLM key not set:</strong> Add <code className="rounded bg-amber-100 px-1">GEMINI_API_KEY</code> in{' '}
-            <code className="rounded bg-amber-100 px-1">.env</code> to chat with Genie. Explore 120 restaurants, cart guardrails, and{' '}
-            <code className="rounded bg-amber-100 px-1">/mcp</code> work live right now!
-          </div>
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/90 px-3 py-2 text-[11px] text-amber-900">
+          <span>
+            <strong>LLM key missing:</strong> Add <code className="rounded bg-amber-100 px-1">GEMINI_API_KEY</code> in <code className="rounded bg-amber-100 px-1">.env</code>.
+          </span>
           <button
             type="button"
             onClick={onOpenExplore}
-            className="rounded-xl bg-amber-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
+            className="rounded-xl bg-amber-600 px-2.5 py-1 text-[10.5px] font-bold text-white"
           >
-            Browse Explore
+            Explore Menus
           </button>
         </div>
       )}
 
-      {/* Messages Feed */}
+      {/* Messages OR Rich Visual Food Home */}
       <div className="spatial-scroll flex-1 space-y-3 overflow-y-auto pr-1">
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center px-3 py-6 text-center">
-            <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-3xl bg-gradient-to-br from-orange-100 via-amber-50 to-emerald-100 text-orange-600 shadow-inner">
-              <Sparkles className="h-7 w-7" />
+          <div className="space-y-3.5 pb-2">
+            {/* Hero Editorial Poster Banner */}
+            <div className="group relative h-[196px] overflow-hidden rounded-[24px] shadow-lg sm:h-[212px]">
+              <img
+                src={HERO_POSTER}
+                alt="Fresh Indian feast banner"
+                className="h-full w-full object-cover object-right transition duration-700 group-hover:scale-[1.03]"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/60 to-transparent" />
+              <div className="absolute inset-0 flex flex-col justify-between p-4 text-white sm:p-5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="rounded-full border border-white/25 bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-md">
+                    {user.city} · Live Kitchens
+                  </span>
+                  <span className="rounded-full border border-emerald-300/40 bg-emerald-500/30 px-2.5 py-0.5 text-[10px] font-bold backdrop-blur-md">
+                    {user.diet.toUpperCase()} SAFE
+                  </span>
+                </div>
+                <div className="max-w-sm">
+                  <h2 className="font-display text-xl font-extrabold leading-tight tracking-tight sm:text-2xl">
+                    Hey {user.name.split(' ')[0]},
+                    <br />
+                    what are you craving?
+                  </h2>
+                  <p className="mt-1 text-[11.5px] text-white/85">
+                    Tap a poster below, type in Hinglish, or tap the mic to order hands-free.
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={onOpenExplore}
+                      className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-1.5 text-[11px] font-bold text-slate-900 shadow transition hover:bg-amber-300"
+                    >
+                      Explore 120 <ArrowRight className="h-3 w-3" />
+                    </button>
+                    {preferences?.suggestion_text && (
+                      <button
+                        type="button"
+                        onClick={() => onSend(preferences.suggestion_text!)}
+                        className="rounded-full border border-white/30 bg-white/15 px-3 py-1.5 text-[11px] font-semibold text-white backdrop-blur-md hover:bg-white/25"
+                      >
+                        Reorder usual
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
-            <h2 className="font-display text-lg font-extrabold tracking-tight text-slate-900">
-              Hey {user.name.split(' ')[0]}, what are you craving?
-            </h2>
-            <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
-              Speak or type naturally — even in Hinglish. Every dish is verified in code against your{' '}
-              <strong className="text-slate-700">{user.diet}</strong> diet and allergens before hitting your cart.
-            </p>
-            <div className="mt-5 flex max-w-xl flex-wrap justify-center gap-2">
-              {quickPrompts.slice(0, 4).map((q) => (
+
+            {/* Cuisine Story Strip (Photo Thumbnails) */}
+            <div>
+              <div className="mb-2 flex items-center justify-between px-0.5">
+                <span className="font-display text-xs font-extrabold tracking-tight text-slate-900">
+                  Browse by Craving
+                </span>
                 <button
-                  key={q}
                   type="button"
-                  onClick={() => onSend(q)}
-                  className="glass-soft rounded-full border border-white/90 px-3.5 py-2 text-[11.5px] font-medium text-slate-700 transition hover:-translate-y-0.5 hover:bg-white hover:text-orange-700"
+                  onClick={onOpenExplore}
+                  className="text-[11px] font-bold text-orange-600 hover:underline"
                 >
-                  {q}
+                  See all
                 </button>
-              ))}
+              </div>
+              <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1">
+                {CUISINE_LIST.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => onSend(`Show me ${c} dishes in ${user.city}`)}
+                    className="group flex shrink-0 flex-col items-center gap-1 text-center"
+                  >
+                    <div className="h-14 w-14 overflow-hidden rounded-2xl border-2 border-white shadow-md transition group-hover:-translate-y-0.5 group-hover:border-orange-300">
+                      <img
+                        src={CUISINE_MEDIA[c].image}
+                        alt={c}
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-110"
+                      />
+                    </div>
+                    <span className="max-w-[64px] truncate text-[10.5px] font-semibold text-slate-700">
+                      {c}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 2×2 Editorial Food Posters */}
+            <div>
+              <div className="mb-2 px-0.5">
+                <span className="font-display text-xs font-extrabold tracking-tight text-slate-900">
+                  Curated Posters for You
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {FEATURED_POSTERS.map((poster) => (
+                  <button
+                    key={poster.id}
+                    type="button"
+                    onClick={() => onSend(poster.prompt)}
+                    className="group relative h-[126px] overflow-hidden rounded-[22px] border border-white/80 text-left shadow-md transition hover:-translate-y-0.5 hover:shadow-xl"
+                  >
+                    <img
+                      src={poster.image}
+                      alt={poster.title}
+                      className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                    />
+                    <div className={`absolute inset-0 bg-gradient-to-t ${poster.gradient}`} />
+                    <div className="absolute inset-0 flex flex-col justify-between p-3 text-white">
+                      <span className="w-fit rounded-full border border-white/30 bg-black/25 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider backdrop-blur-md">
+                        {poster.badge}
+                      </span>
+                      <div>
+                        <div className="font-display text-sm font-extrabold leading-tight">
+                          {poster.title}
+                        </div>
+                        <div className="text-[10.5px] text-white/85">{poster.subtitle}</div>
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         ) : (
@@ -221,13 +312,12 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
                 className={`max-w-[88%] rounded-3xl px-4 py-3 text-[13px] leading-relaxed shadow-sm ${
                   m.role === 'user'
                     ? 'rounded-br-md bg-slate-900 text-white'
-                    : 'rounded-bl-md border border-white/90 bg-white/75 text-slate-800 backdrop-blur-md'
+                    : 'rounded-bl-md border border-white/90 bg-white/80 text-slate-800 backdrop-blur-md'
                 }`}
               >
                 {m.role === 'assistant' ? renderFormattedText(m.content || (streaming ? 'Thinking…' : '')) : m.content}
               </div>
 
-              {/* Inline Spatial Order Preview Confirmation Card */}
               {m.preview && (
                 <div className="glass-panel mt-2 w-full max-w-md rounded-3xl border border-orange-200/80 p-4">
                   <div className="flex items-center justify-between">
@@ -250,7 +340,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
                     ))}
                   </div>
 
-                  <div className="mt-2 border-t border-slate-200 pt-2 flex justify-between text-xs font-extrabold text-slate-900">
+                  <div className="mt-2 flex justify-between border-t border-slate-200 pt-2 text-xs font-extrabold text-slate-900">
                     <span>Total (all-inclusive)</span>
                     <span>₹{m.preview.total}</span>
                   </div>
@@ -278,28 +368,25 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
                 </div>
               )}
 
-              {/* Inline Order Placed Card */}
-              {m.order && (
-                <InlineOrderBadge order={m.order} />
-              )}
+              {m.order && <InlineOrderBadge order={m.order} />}
             </div>
           ))
         )}
         <div ref={endRef} />
       </div>
 
-      {/* Voice note feedback */}
       {voiceNote && (
-        <div className="mt-2 text-center text-[11px] font-medium text-rose-600">{voiceNote}</div>
+        <div className="mt-1.5 text-center text-[11px] font-medium text-rose-600">{voiceNote}</div>
       )}
 
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="mt-3 flex items-center gap-2 rounded-full border border-white/95 bg-white/80 p-1.5 shadow-lg shadow-slate-900/5 backdrop-blur-xl"
+        className="mt-2.5 flex items-center gap-2 rounded-full border border-white/95 bg-white/85 p-1.5 shadow-lg shadow-slate-900/5 backdrop-blur-xl"
       >
         <button
           type="button"
+          aria-label={listening ? 'Stop voice input' : 'Start voice input'}
           onClick={toggleVoice}
           disabled={streaming || !isVoiceInputSupported()}
           title={
@@ -324,8 +411,8 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
           onChange={(e) => setInput(e.target.value)}
           placeholder={
             listening
-              ? 'Listening… speak your food order'
-              : 'Ask Genie: "spicy veg under ₹300 in 30 mins" or "make it two"…'
+              ? 'Listening… speak your order'
+              : 'Ask Genie: spicy veg under ₹300…'
           }
           className="min-w-0 flex-1 bg-transparent px-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none"
         />
@@ -351,7 +438,7 @@ const InlineOrderBadge: React.FC<{ order: Order }> = ({ order }) => (
         Order {order.id} · {order.status}
       </div>
       <div className="text-[11px] text-emerald-800">
-        ₹{order.total} · Tracking live in the right panel via SSE
+        ₹{order.total} · Tracking live in Orders via SSE
       </div>
     </div>
   </div>
