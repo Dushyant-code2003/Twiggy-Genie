@@ -1,5 +1,9 @@
 # 🧞 Twiggy Genie — AI Food Ordering over Streamable HTTP MCP
 
+**Live App:** https://twiggy-genie-b2cy.onrender.com  
+**MCP Endpoint:** `https://twiggy-genie-b2cy.onrender.com/mcp`  
+**Health Check:** https://twiggy-genie-b2cy.onrender.com/api/health
+
 Production-ready food delivery backend, authenticated remote **Model Context Protocol (MCP)** server, and **Spatial UI** web agent built for the **India AI Open · AI Engineer (Build)** challenge.
 
 Order safely from Claude Desktop, Cursor, MCP Inspector, or Genie's own streaming chat — with **hard code-level guardrails** for diets, allergens, closed restaurants, single-use confirmation IDs, >₹2,000 double confirmation, and prompt-injection defense.

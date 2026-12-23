@@ -85,7 +85,7 @@ export function App() {
     })();
   }, []);
 
-  // G3: Live order status pushed via SSE into cart, orders page, and toasts.
+  // G3: Live order status pushed via SSE into Genie chat, cart, orders page, and toasts.
   useEffect(() => {
     if (!user) return;
     const unsubscribe = subscribeOrderStream((updated) => {
@@ -94,6 +94,34 @@ export function App() {
         if (exists) return prev.map((o) => (o.id === updated.id ? updated : o));
         return [updated, ...prev];
       });
+
+      // Push status transitions as live updates inside Genie chat (skip initial PLACED duplicate).
+      if (updated.status !== 'PLACED') {
+        const statusMsgId = `order_status_${updated.id}_${updated.status}`;
+        const labelMap: Record<Order['status'], string> = {
+          PLACED: 'Order placed',
+          ACCEPTED: 'Restaurant accepted your order',
+          PREPARING: 'Kitchen is preparing your food',
+          OUT_FOR_DELIVERY: 'Your order is out for delivery',
+          DELIVERED: 'Order delivered — enjoy your meal!',
+          CANCELLED: 'Order cancelled',
+        };
+        const latestEvent = updated.events[updated.events.length - 1];
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === statusMsgId)) return prev;
+          return [
+            ...prev,
+            {
+              id: statusMsgId,
+              role: 'assistant',
+              content: `**Order ${updated.id} update:** ${labelMap[updated.status]}.${latestEvent?.note ? ` ${latestEvent.note}` : ''}`,
+              order: updated,
+              created_at: updated.updated_at || new Date().toISOString(),
+            },
+          ];
+        });
+      }
+
       if (
         updated.status === 'ACCEPTED' ||
         updated.status === 'OUT_FOR_DELIVERY' ||
