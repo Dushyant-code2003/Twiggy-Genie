@@ -1,6 +1,7 @@
 /**
- * Local studio food photography & cuisine posters served from /images/*.jpg.
- * Zero external CDN dependencies, zero CORS issues, instant offline/Render rendering.
+ * Local studio food photography & exact per-dish photography served from /images/*.
+ * All 46 unique base dish names across the 3,000-dish catalog have their own
+ * dedicated 480×480 optimized photo at /images/dishes/<slug>.jpg (~51 KB avg).
  */
 
 export const HERO_POSTER = '/images/hero-banner.jpg';
@@ -48,6 +49,56 @@ export const CUISINE_MEDIA: Record<string, { image: string; accent: string; tagl
   },
 };
 
+// Exact slug inventory covering 100% of all 3,000 dishes (46 base dish names).
+const DISH_SLUGS = new Set<string>([
+  'aloo-paratha',
+  'bhel-puri',
+  'butter-chicken',
+  'chettinad-chicken',
+  'chicken-kathi-roll',
+  'chilli-paneer',
+  'chocolate-brownie',
+  'chole-bhature',
+  'crab-masala',
+  'dabeli',
+  'dal-makhani',
+  'egg-biryani',
+  'egg-fried-rice',
+  'fish-fry',
+  'fruit-custard',
+  'grilled-chicken-bowl',
+  'gulab-jamun',
+  'hyderabadi-chicken-biryani',
+  'idli-sambar',
+  'jeera-rice',
+  'kadai-paneer',
+  'kung-pao-chicken',
+  'lemon-rice',
+  'masala-dosa',
+  'medu-vada',
+  'millet-khichdi',
+  'mutton-biryani',
+  'mysore-masala-dosa',
+  'paneer-biryani',
+  'paneer-butter-masala',
+  'paneer-tikka-salad',
+  'pani-puri',
+  'pav-bhaji',
+  'peanut-chikki',
+  'prawn-curry',
+  'quinoa-salad',
+  'rasmalai',
+  'rava-upma',
+  'rogan-josh',
+  'schezwan-fried-rice',
+  'sprouts-chaat',
+  'vada-pav',
+  'veg-dum-biryani',
+  'veg-hakka-noodles',
+  'veg-manchurian',
+  'veg-thali-coastal',
+]);
+
 export function getCuisineImage(cuisine?: string): string {
   if (!cuisine) return HERO_POSTER;
   const exact = CUISINE_MEDIA[cuisine];
@@ -58,20 +109,18 @@ export function getCuisineImage(cuisine?: string): string {
   return key ? CUISINE_MEDIA[key].image : HERO_POSTER;
 }
 
+export function dishNameToSlug(dishName: string): string {
+  const base = dishName
+    .replace(/\s*\((?:Regular|Large|Small|Mini|Special|Combo|Half|Full|Family)\)\s*$/i, '')
+    .trim();
+  return base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
 export function getDishImage(dishName: string, cuisine?: string): string {
-  const lower = dishName.toLowerCase();
-  if (/dosa|idli|vada|upma|sambar|uttapam|chettinad/.test(lower)) return CUISINE_MEDIA['South Indian'].image;
-  if (/biryani|pulao/.test(lower)) return CUISINE_MEDIA.Biryani.image;
-  if (/prawn|crab|fish|coastal|seafood/.test(lower)) return CUISINE_MEDIA.Seafood.image;
-  if (/gulab|rasmalai|custard|brownie|chikki|kheer|halwa|sweet|dessert|payasam/.test(lower))
-    return CUISINE_MEDIA.Desserts.image;
-  if (/noodle|fried rice|manchurian|chilli|momos|hakka|soup/.test(lower)) return CUISINE_MEDIA.Chinese.image;
-  if (/chaat|pani puri|pav bhaji|bhel|samosa|vada pav|tikki/.test(lower))
-    return CUISINE_MEDIA['Street Food'].image;
-  if (/salad|quinoa|bowl|smoothie|wrap|sprout|grilled|healthy/.test(lower))
-    return CUISINE_MEDIA.Healthy.image;
-  if (/paneer|butter|tikka|masala|dal|roti|naan|curry|chole|rajma/.test(lower))
-    return CUISINE_MEDIA['North Indian'].image;
+  const slug = dishNameToSlug(dishName);
+  if (DISH_SLUGS.has(slug)) {
+    return `/images/dishes/${slug}.jpg`;
+  }
   return getCuisineImage(cuisine);
 }
 
