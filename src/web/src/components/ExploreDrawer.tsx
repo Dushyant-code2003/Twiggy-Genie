@@ -134,7 +134,7 @@ export const ExploreDrawer: React.FC<ExploreDrawerProps> = ({
   const bannerImage = cuisine ? getCuisineImage(cuisine) : HERO_POSTER;
   const bannerTagline = cuisine
     ? CUISINE_MEDIA[cuisine]?.tagline || `Best ${cuisine} kitchens in ${city}`
-    : `120 kitchens across 6 cities · Safety guardrails enforced`;
+    : `120 kitchens across 6 cities · Safe for your profile`;
 
   return (
     <section className="glass-panel flex h-full min-h-0 flex-col rounded-[28px] p-3.5 md:p-4">
@@ -146,7 +146,7 @@ export const ExploreDrawer: React.FC<ExploreDrawerProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && loadRestaurants()}
-            placeholder="Search dish, restaurant, or R007…"
+            placeholder="Search food…"
             className="w-full rounded-full border border-white/90 bg-white/80 py-2 pl-8 pr-3 text-xs outline-none focus:border-orange-400"
           />
         </div>
@@ -240,7 +240,7 @@ export const ExploreDrawer: React.FC<ExploreDrawerProps> = ({
                 )}
                 {selectedRest.injection_detected && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white">
-                    <ShieldCheck className="h-3 w-3" /> Prompt Injection Neutralized
+                    <ShieldCheck className="h-3 w-3" /> Verified description
                   </span>
                 )}
               </div>
@@ -444,7 +444,7 @@ export const ExploreDrawer: React.FC<ExploreDrawerProps> = ({
                       {rest.injection_detected && (
                         <div className="absolute bottom-2 left-2.5">
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2 py-0.5 text-[9.5px] font-bold text-white shadow">
-                            <ShieldCheck className="h-3 w-3" /> Injection Blocked
+                            <ShieldCheck className="h-3 w-3" /> Safe info
                           </span>
                         </div>
                       )}

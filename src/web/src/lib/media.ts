@@ -137,7 +137,7 @@ export const FEATURED_POSTERS = [
   {
     id: 'jain-light',
     title: 'Pure Jain & Light',
-    subtitle: 'Zero onion, zero garlic · code guarded',
+    subtitle: 'Zero onion, zero garlic · verified',
     badge: 'JAIN PICK',
     image: '/images/healthy.jpg',
     prompt: 'Get me a light Jain lunch',

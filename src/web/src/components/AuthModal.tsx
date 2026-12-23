@@ -103,7 +103,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="absolute inset-0 flex flex-col justify-between p-5 text-white md:p-8">
               <div className="inline-flex w-fit items-center gap-2 rounded-full border border-white/25 bg-black/25 px-3 py-1.5 text-[11px] font-bold backdrop-blur-md">
                 <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                Twiggy Genie · Spatial MCP
+                Twiggy Genie
               </div>
               <div>
                 <h2 className="font-display text-2xl font-extrabold leading-tight tracking-tight md:text-3xl">
@@ -119,7 +119,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     3,000 Dishes
                   </span>
                   <span className="rounded-full border border-emerald-300/40 bg-emerald-500/25 px-3 py-1 text-[10.5px] font-bold backdrop-blur-md">
-                    Zero Prompt-Only Safety
+                    Allergy &amp; Diet Safe
                   </span>
                   <span className="rounded-full border border-white/25 bg-white/15 px-3 py-1 text-[10.5px] font-bold backdrop-blur-md">
                     Live Voice Ordering
@@ -153,7 +153,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </h1>
               <p className="text-xs text-slate-500">
                 {mode === 'profile'
-                  ? 'Enforced in code on every MCP tool call'
+                  ? 'Always checked on every order'
                   : 'Use your account or jump into the live demo'}
               </p>
             </div>

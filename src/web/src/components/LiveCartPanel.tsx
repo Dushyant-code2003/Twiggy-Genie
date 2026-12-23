@@ -23,6 +23,7 @@ interface LiveCartPanelProps {
   onClearCart: () => void;
   onPreviewOrder: () => void;
   onCancelOrder: (orderId: string) => void;
+  onExplore?: () => void;
 }
 
 const STEPS: OrderStatus[] = [
@@ -51,6 +52,7 @@ export const LiveCartPanel: React.FC<LiveCartPanelProps> = ({
   onClearCart,
   onPreviewOrder,
   onCancelOrder,
+  onExplore,
 }) => {
   const activeOrders = orders.slice(0, 3);
   const budgetRatio =
@@ -70,7 +72,7 @@ export const LiveCartPanel: React.FC<LiveCartPanelProps> = ({
                 Live Cart
               </h2>
               <p className="text-[10.5px] text-slate-500">
-                {cart?.item_count ?? 0} item(s) · Guardrail protected
+                {cart?.item_count ?? 0} item(s) · Allergy &amp; diet checked
               </p>
             </div>
           </div>
@@ -101,6 +103,15 @@ export const LiveCartPanel: React.FC<LiveCartPanelProps> = ({
               <p className="mt-1 text-[11px] text-slate-500">
                 Tap a food poster in Genie or browse 120 kitchens in Explore.
               </p>
+              {onExplore && (
+                <button
+                  type="button"
+                  onClick={onExplore}
+                  className="mt-3 rounded-full bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow transition hover:bg-orange-600"
+                >
+                  Browse restaurants
+                </button>
+              )}
             </div>
           ) : (
             cart.items.map((item) => (
@@ -245,7 +256,7 @@ export const LiveCartPanel: React.FC<LiveCartPanelProps> = ({
                 <Clock className="h-3 w-3" />
                 ETA ~{cart.eta_minutes ?? 25} mins
               </span>
-              <span className="text-emerald-700 font-semibold">Single-use confirm ID</span>
+              <span className="text-emerald-700 font-semibold">Confirmation required</span>
             </div>
 
             <button
@@ -264,7 +275,7 @@ export const LiveCartPanel: React.FC<LiveCartPanelProps> = ({
       {activeOrders.length > 0 && (
         <div className="glass-panel max-h-[260px] overflow-y-auto spatial-scroll rounded-[24px] p-3.5">
           <div className="mb-2 flex items-center justify-between">
-            <h3 className="font-display text-xs font-bold text-slate-900">Live Orders (SSE)</h3>
+            <h3 className="font-display text-xs font-bold text-slate-900">Live Orders</h3>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-bold text-emerald-700">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
               Live

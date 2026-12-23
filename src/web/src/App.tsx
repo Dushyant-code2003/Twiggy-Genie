@@ -417,6 +417,7 @@ export function App() {
                     onClearCart={handleClearCart}
                     onPreviewOrder={handlePreviewFromCart}
                     onCancelOrder={handleCancelOrder}
+                    onExplore={() => navigate('/explore')}
                   />
                 </div>
               </div>
@@ -442,6 +443,7 @@ export function App() {
                     onClearCart={handleClearCart}
                     onPreviewOrder={handlePreviewFromCart}
                     onCancelOrder={handleCancelOrder}
+                    onExplore={() => navigate('/explore')}
                   />
                 </div>
               </div>
@@ -458,6 +460,7 @@ export function App() {
                   onClearCart={handleClearCart}
                   onPreviewOrder={handlePreviewFromCart}
                   onCancelOrder={handleCancelOrder}
+                  onExplore={() => navigate('/explore')}
                 />
               </div>
             )}

@@ -56,13 +56,13 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               Orders &amp; Live Tracking
             </h1>
             <p className="text-xs text-slate-500">
-              Real-time updates streamed over SSE · {orders.length} order(s)
+              Live order updates · {orders.length} order(s)
             </p>
           </div>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-800">
           <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-          SSE Live Feed
+          Live updates
         </span>
       </div>
 
@@ -107,7 +107,7 @@ export const OrdersPage: React.FC<OrdersPageProps> = ({
               <div className="absolute inset-x-5 bottom-4 text-white">
                 <h2 className="font-display text-lg font-extrabold">No orders yet</h2>
                 <p className="mt-0.5 max-w-sm text-xs text-white/85">
-                  Place your first safe order to watch live SSE status updates glide from kitchen to doorstep.
+                  Place your first safe order to track it live from kitchen to doorstep.
                 </p>
               </div>
             </div>

@@ -74,7 +74,7 @@ export const AmbientNav: React.FC<AmbientNavProps> = ({
             />
           </div>
           <div className="hidden text-[10.5px] font-medium text-slate-500 sm:block">
-            Spatial AI · /mcp
+            Order with AI
           </div>
         </div>
       </button>

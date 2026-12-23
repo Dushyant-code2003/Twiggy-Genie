@@ -137,7 +137,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[11px] font-bold text-slate-600">Diet Rule (Enforced in Code)</label>
+            <label className="mb-1.5 block text-[11px] font-bold text-slate-600">Diet Preference</label>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(['veg', 'jain', 'eggetarian', 'nonveg'] as DietType[]).map((d) => (
                 <button
@@ -192,7 +192,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
 
         <div className="glass-soft space-y-3 rounded-3xl p-5">
           <h2 className="font-display text-sm font-extrabold text-slate-900">
-            Active Code-Level Guardrails
+            Your Active Safety Checks
           </h2>
           {[
             ['Diet Firewall', 'Blocks non-veg/egg for Veg and requires jain_friendly for Jain profiles.'],

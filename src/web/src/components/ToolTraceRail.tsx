@@ -32,9 +32,9 @@ export const ToolTraceRail: React.FC<ToolTraceRailProps> = ({ traces, onClear })
           </div>
           <div>
             <h2 className="font-display text-xs font-bold tracking-tight text-slate-900">
-              MCP Tool Trace
+              Genie Activity
             </h2>
-            <p className="text-[10px] text-slate-500">Live Streamable HTTP parity</p>
+            <p className="text-[10px] text-slate-500">Every step Genie takes</p>
           </div>
         </div>
         {traces.length > 0 && onClear && (

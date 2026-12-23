@@ -84,9 +84,14 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState('');
   const stopListenRef = useRef<(() => void) | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (messages.length === 0) {
+      if (scrollContainerRef.current) scrollContainerRef.current.scrollTop = 0;
+      return;
+    }
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, streaming]);
 
@@ -156,7 +161,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
           )}
           <span className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50/90 px-2.5 py-1 text-[10px] font-bold text-emerald-800 sm:inline-flex">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Guardrails Active
+            Safety checks on
           </span>
         </div>
       </div>
@@ -177,7 +182,7 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
       )}
 
       {/* Messages OR Rich Visual Food Home */}
-      <div className="spatial-scroll flex-1 space-y-3 overflow-y-auto pr-1">
+      <div ref={scrollContainerRef} className="spatial-scroll flex-1 space-y-3 overflow-y-auto pr-1">
         {messages.length === 0 ? (
           <div className="space-y-3.5 pb-2">
             {/* Hero Editorial Poster Banner */}
@@ -411,8 +416,8 @@ export const ChatPane: React.FC<ChatPaneProps> = ({
           onChange={(e) => setInput(e.target.value)}
           placeholder={
             listening
-              ? 'Listening… speak your order'
-              : 'Ask Genie: spicy veg under ₹300…'
+              ? 'Listening… speak now'
+              : 'Ask Genie anything…'
           }
           className="min-w-0 flex-1 bg-transparent px-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none"
         />
@@ -438,7 +443,7 @@ const InlineOrderBadge: React.FC<{ order: Order }> = ({ order }) => (
         Order {order.id} · {order.status}
       </div>
       <div className="text-[11px] text-emerald-800">
-        ₹{order.total} · Tracking live in Orders via SSE
+        ₹{order.total} · Live updates in Orders
       </div>
     </div>
   </div>
