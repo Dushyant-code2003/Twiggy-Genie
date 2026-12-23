@@ -9,3 +9,4 @@ data/
 eval-results.json
 *.zip
 .DS_Store
+.neon
