@@ -7,6 +7,8 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
+      - key: NODE_VERSION
+        value: "20.19.5"
       - key: NODE_ENV
         value: production
       - key: LLM_PROVIDER
