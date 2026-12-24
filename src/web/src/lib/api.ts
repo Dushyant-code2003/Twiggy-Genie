@@ -221,17 +221,105 @@ export async function streamGenieChat(
   }
 }
 
+/**
+ * Streams live order updates over SSE using fetch + Authorization header
+ * (never leaks bearer tokens into query strings). Includes automatic reconnect
+ * with exponential backoff and stops cleanly on unsubscribe or 401/403.
+ */
 export function subscribeOrderStream(onOrderUpdate: (order: Order) => void): () => void {
   const token = getStoredToken();
   if (!token) return () => {};
-  const es = new EventSource(`/api/orders/stream?token=${encodeURIComponent(token)}`);
-  es.addEventListener('order_update', (ev) => {
+
+  let closed = false;
+  let controller: AbortController | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
+
+  const scheduleReconnect = () => {
+    if (closed) return;
+    attempt += 1;
+    const delayMs = Math.min(30_000, 1500 * Math.pow(2, attempt - 1));
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      void connect();
+    }, delayMs);
+  };
+
+  const connect = async () => {
+    if (closed) return;
+    const currentToken = getStoredToken();
+    if (!currentToken) return;
+
+    controller = new AbortController();
     try {
-      const order = JSON.parse((ev as MessageEvent).data) as Order;
-      onOrderUpdate(order);
+      const res = await fetch('/api/orders/stream', {
+        method: 'GET',
+        headers: {
+          Accept: 'text/event-stream',
+          Authorization: `Bearer ${currentToken}`,
+        },
+        signal: controller.signal,
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        closed = true;
+        return;
+      }
+      if (!res.ok || !res.body) {
+        scheduleReconnect();
+        return;
+      }
+
+      attempt = 0;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (!closed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        // Support both \n\n and \r\n\r\n SSE block separators
+        const blocks = buffer.split(/\r?\n\r?\n/);
+        buffer = blocks.pop() || '';
+
+        for (const block of blocks) {
+          let event = 'message';
+          const dataLines: string[] = [];
+          for (const rawLine of block.split(/\r?\n/)) {
+            if (rawLine.startsWith(':') || !rawLine.trim()) continue;
+            if (rawLine.startsWith('event:')) {
+              event = rawLine.slice(6).trim();
+            } else if (rawLine.startsWith('data:')) {
+              dataLines.push(rawLine.slice(5).trimStart());
+            }
+          }
+          if (event !== 'order_update' || dataLines.length === 0) continue;
+          try {
+            const order = JSON.parse(dataLines.join('\n')) as Order;
+            onOrderUpdate(order);
+          } catch {
+            // ignore malformed event
+          }
+        }
+      }
+
+      if (!closed) {
+        scheduleReconnect();
+      }
     } catch {
-      // ignore malformed event
+      if (!closed) {
+        scheduleReconnect();
+      }
     }
-  });
-  return () => es.close();
+  };
+
+  void connect();
+
+  return () => {
+    closed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    controller?.abort();
+  };
 }

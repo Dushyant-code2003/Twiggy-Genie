@@ -71,6 +71,68 @@ describe('Twiggy Commerce API + Authenticated Streamable HTTP MCP', () => {
     await setDbForTest(null);
   });
 
+  it('rejects ?token= query param on /api/orders/stream and streams updates with Authorization header', async () => {
+    const token = await createEvalToken({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 });
+
+    // Query-string token MUST be rejected (401)
+    const queryRes = await fetch(`${baseUrl}/api/orders/stream?token=${encodeURIComponent(token)}`);
+    expect(queryRes.status).toBe(401);
+
+    // Authorization: Bearer header MUST succeed and stream connected + live order_update events
+    const controller = new AbortController();
+    const res = await fetch(`${baseUrl}/api/orders/stream`, {
+      headers: {
+        Accept: 'text/event-stream',
+        Authorization: `Bearer ${token}`,
+      },
+      signal: controller.signal,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let seenConnected = false;
+    let seenOrderStatus = '';
+    let buffer = '';
+
+    // Read initial connected event
+    while (!seenConnected) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      if (buffer.includes('event: connected')) seenConnected = true;
+    }
+    expect(seenConnected).toBe(true);
+
+    // Place an order for this user and confirm order_update arrives over the SSE header stream
+    const user = (await getUserByToken(token))!;
+    await addToCart(user, 'D0001', 1);
+    const prev = await previewOrder(user);
+    const placeRes = await fetch(`${baseUrl}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ confirmation_id: prev.confirmation_id }),
+    });
+    expect(placeRes.status).toBe(201);
+    const placedOrder = (await placeRes.json()) as { id: string };
+
+    while (!seenOrderStatus) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      if (buffer.includes('event: order_update') && buffer.includes(placedOrder.id)) {
+        seenOrderStatus = 'PLACED';
+      }
+    }
+    expect(seenOrderStatus).toBe('PLACED');
+
+    controller.abort();
+  });
+
   it('rejects unauthenticated requests to /mcp', async () => {
     const res = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',

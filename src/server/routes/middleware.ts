@@ -13,9 +13,7 @@ export async function requireAuth(
   next: NextFunction,
 ): Promise<void> {
   try {
-    const token =
-      extractBearerToken(req.headers.authorization) ||
-      (typeof req.query.token === 'string' ? req.query.token : null);
+    const token = extractBearerToken(req.headers.authorization);
     if (!token) {
       res.status(401).json({
         error: 'UNAUTHORIZED',
