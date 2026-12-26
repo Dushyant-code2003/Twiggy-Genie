@@ -73,12 +73,20 @@ export function App() {
       try {
         const health = await api.health();
         setLlmConfigured(health.llm_configured);
+      } catch {
+        // Keep booting gracefully if /api/health has a transient blip during cold start.
+      }
+      try {
         if (getStoredToken()) {
           await refreshWorkspace();
         }
-      } catch {
-        setStoredToken(null);
-        setUser(null);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          setStoredToken(null);
+          setUser(null);
+        } else {
+          showToast('Connection hiccup while loading your workspace. Please refresh.', 'error');
+        }
       } finally {
         setBooting(false);
       }
@@ -182,58 +190,69 @@ export function App() {
 
     let fullReply = '';
 
-    await streamGenieChat(text, history, {
-      onToolStart: (trace) => {
-        setTraces((prev) => [trace, ...prev].slice(0, 60));
-      },
-      onToolEnd: (trace) => {
-        setTraces((prev) => prev.map((t) => (t.id === trace.id ? trace : t)));
-      },
-      onToken: (tok) => {
-        fullReply += tok;
-        setMessages((prev) =>
-          prev.map((m) => (m.id === assistantId ? { ...m, content: fullReply } : m)),
-        );
-      },
-      onPreview: (preview) => {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === assistantId ? { ...m, preview } : m)),
-        );
-      },
-      onOrder: (order) => {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === assistantId ? { ...m, order } : m)),
-        );
-        setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
-      },
-      onCart: (nextCart) => {
-        setCart(nextCart);
-      },
-      onDone: (payload) => {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantId
-              ? {
-                  ...m,
-                  content: payload.reply || fullReply,
-                  preview: payload.preview ?? m.preview,
-                  order: payload.order ?? m.order,
-                }
-              : m,
-          ),
-        );
-        if (voiceOutEnabled && payload.reply) {
-          speakText(payload.reply);
-        }
-        setStreaming(false);
-      },
-      onError: (msg) => {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === assistantId ? { ...m, content: `⚠️ ${msg}` } : m)),
-        );
-        setStreaming(false);
-      },
-    });
+    try {
+      await streamGenieChat(text, history, {
+        onToolStart: (trace) => {
+          setTraces((prev) => [trace, ...prev].slice(0, 60));
+        },
+        onToolEnd: (trace) => {
+          setTraces((prev) => prev.map((t) => (t.id === trace.id ? trace : t)));
+        },
+        onToken: (tok) => {
+          fullReply += tok;
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, content: fullReply } : m)),
+          );
+        },
+        onPreview: (preview) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, preview } : m)),
+          );
+        },
+        onOrder: (order) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, order } : m)),
+          );
+          setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+        },
+        onCart: (nextCart) => {
+          setCart(nextCart);
+        },
+        onDone: (payload) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId
+                ? {
+                    ...m,
+                    content: payload.reply || fullReply,
+                    preview: payload.preview ?? m.preview,
+                    order: payload.order ?? m.order,
+                  }
+                : m,
+            ),
+          );
+          if (voiceOutEnabled && payload.reply) {
+            speakText(payload.reply);
+          }
+          setStreaming(false);
+        },
+        onError: (msg) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, content: `⚠️ ${msg}` } : m)),
+          );
+          setStreaming(false);
+        },
+      });
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? { ...m, content: '⚠️ Could not reach Genie right now. Please check your connection and try again.' }
+            : m,
+        ),
+      );
+      setStreaming(false);
+    }
   };
 
   const handleConfirmPreview = async (preview: OrderPreview) => {

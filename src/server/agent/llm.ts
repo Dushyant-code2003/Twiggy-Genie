@@ -252,8 +252,9 @@ async function callGemini(
       const retryable = /\b(429|500|502|503|504|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand)\b/i.test(msg);
       if (!retryable || attempt === 4) throw err;
       const serverDelayMatch = /retry\s+in\s+([\d.]+)s/i.exec(msg) || /"retryDelay"\s*:\s*"(\d+)s"/i.exec(msg);
+      const maxDelayMs = onTextChunk ? 20_000 : 70_000;
       const delayMs = serverDelayMatch
-        ? Math.min(70_000, Math.ceil((Number(serverDelayMatch[1]) + 2) * 1000))
+        ? Math.min(maxDelayMs, Math.ceil((Number(serverDelayMatch[1]) + 1.5) * 1000))
         : 2000 * attempt;
       console.warn(`[LLM] Transient error (attempt ${attempt}/4), retrying in ${Math.round(delayMs / 1000)}s...`);
       await new Promise((r) => setTimeout(r, delayMs));
@@ -306,6 +307,7 @@ async function callOpenAiCompatible(
   const endpoint = `${config.openaiCompatBaseUrl.replace(/\/+$/, '')}/chat/completions`;
   const res = await fetch(endpoint, {
     method: 'POST',
+    signal: AbortSignal.timeout(45_000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${config.openaiCompatApiKey}`,

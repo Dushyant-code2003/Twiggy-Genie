@@ -155,7 +155,7 @@ Previous 1-turn evals can give false passes on empty carts, so `scripts/eval.ts`
 | Strict Baseline | **8 / 12 (66.7%)** | **0** | `#01` & `#02` stopped after searching; `MT-2` (`> ₹2,000` 3-turn) stalled at `[0, 0, 0]` |
 | After Prompt + Stage Fix | **11 / 12 (91.7%)** | **0** | Added rule to add top safe match + preview when ordering intent is clear, and updated `pendingNote` for `confirm_stage >= 1` (`MT-2` became `[0, 0, 1]` ✅) |
 
-- **Unit & Integration Tests (`npm test`):** **19 / 19 passing** (includes typed `outputSchema` checks on all 10 MCP tools, error result compatibility, English+Hinglish allergy precision, strict `isExplicitAffirmation` phrases & negation rejection, closed-restaurant independent flags, single-restaurant cart lock, `confirm_stage` preservation, and 2h expiry).
+- **Unit & Integration Tests (`npm test`):** **21 / 21 passing** (includes typed `outputSchema` checks on all 10 MCP tools, error result compatibility, English+Hinglish allergy precision, strict `isExplicitAffirmation` phrases & negation rejection, closed-restaurant independent flags, single-restaurant cart lock, `confirm_stage` preservation, 2h expiry, Bearer-only SSE stream check, security headers, malformed JSON `400`, rate-limit headers, and full auth signup/login/profile/logout/revocation lifecycle).
 
 ---
 

@@ -71,6 +71,91 @@ describe('Twiggy Commerce API + Authenticated Streamable HTTP MCP', () => {
     await setDbForTest(null);
   });
 
+  it('enforces security headers, clean 400 on malformed JSON, and full auth lifecycle with token revocation', async () => {
+    const health = await fetch(`${baseUrl}/api/health`);
+    expect(health.status).toBe(200);
+    expect(health.headers.get('x-powered-by')).toBeNull();
+    expect(health.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(health.headers.get('x-frame-options')).toBe('DENY');
+    expect(health.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(health.headers.get('permissions-policy')).toContain('microphone=(self)');
+
+    // Malformed JSON must return 400 INVALID_JSON, never 500
+    const badJson = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid json',
+    });
+    expect(badJson.status).toBe(400);
+    const badJsonBody = (await badJson.json()) as { error: string };
+    expect(badJsonBody.error).toBe('INVALID_JSON');
+
+    // Rate-limit headers present on auth endpoints
+    expect(badJson.headers.get('x-ratelimit-limit')).toBeTruthy();
+
+    // Signup -> duplicate 409 -> wrong pwd 401 -> login 200 -> profile update -> logout -> 401
+    const email = `auth-test-${Date.now()}@twiggy.test`;
+    const password = 'StrongPassword123!';
+    const signup = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Auth Tester',
+        email,
+        password,
+        city: 'Mumbai',
+        diet: 'veg',
+        allergens: ['dairy'],
+        budget: 400,
+      }),
+    });
+    expect(signup.status).toBe(201);
+
+    const dup = await fetch(`${baseUrl}/api/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Dup', email, password }),
+    });
+    expect(dup.status).toBe(409);
+
+    const wrongPwd = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: 'WrongPassword!' }),
+    });
+    expect(wrongPwd.status).toBe(401);
+
+    const login = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    expect(login.status).toBe(200);
+    const { token } = (await login.json()) as { token: string };
+    expect(token).toBeTruthy();
+
+    const prof = await fetch(`${baseUrl}/api/auth/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ budget: 350, address: 'Bandra West, Mumbai' }),
+    });
+    expect(prof.status).toBe(200);
+    const profBody = (await prof.json()) as { user: { budget: number; address: string } };
+    expect(profBody.user.budget).toBe(350);
+    expect(profBody.user.address).toBe('Bandra West, Mumbai');
+
+    const logout = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(logout.status).toBe(200);
+
+    const afterLogout = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(afterLogout.status).toBe(401);
+  });
+
   it('rejects ?token= query param on /api/orders/stream and streams updates with Authorization header', async () => {
     const token = await createEvalToken({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 500 });
 

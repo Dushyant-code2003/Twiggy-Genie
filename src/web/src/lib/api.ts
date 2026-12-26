@@ -164,6 +164,7 @@ export async function streamGenieChat(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let sawTerminalEvent = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -178,6 +179,7 @@ export async function streamGenieChat(
       let event = 'message';
       let dataStr = '';
       for (const line of lines) {
+        if (line.startsWith(':')) continue;
         if (line.startsWith('event:')) event = line.slice(6).trim();
         else if (line.startsWith('data:')) dataStr += line.slice(5).trim();
       }
@@ -209,15 +211,21 @@ export async function streamGenieChat(
           handlers.onCart(data as CartView);
           break;
         case 'done':
+          sawTerminalEvent = true;
           handlers.onDone(data as Parameters<ChatStreamHandlers['onDone']>[0]);
           break;
         case 'error': {
+          sawTerminalEvent = true;
           const e = data as { message: string; code?: string };
           handlers.onError(e.message, e.code);
           break;
         }
       }
     }
+  }
+
+  if (!sawTerminalEvent) {
+    handlers.onError('The connection dropped before Genie finished responding. Please try again.', 'STREAM_INTERRUPTED');
   }
 }
 

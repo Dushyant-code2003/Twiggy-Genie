@@ -19,6 +19,34 @@ const chatSchema = z.object({
     .default([]),
 });
 
+function toFriendlyAgentError(err: unknown): { code: string; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (/\b(429|RESOURCE_EXHAUSTED|quota|rate limit)\b/i.test(raw)) {
+    return {
+      code: 'LLM_RATE_LIMITED',
+      message:
+        'Genie is handling a lot of requests right now (AI rate limit reached). Please wait a few seconds and send your message again, or browse restaurants in Explore.',
+    };
+  }
+  if (/\b(503|UNAVAILABLE|high demand|overloaded|502|504)\b/i.test(raw)) {
+    return {
+      code: 'LLM_UNAVAILABLE',
+      message:
+        'Our AI provider is temporarily busy. Please try again in a moment — your cart and profile are safe.',
+    };
+  }
+  if (/\b(timeout|ETIMEDOUT|AbortError|aborted)\b/i.test(raw)) {
+    return {
+      code: 'LLM_TIMEOUT',
+      message: 'Genie took too long to respond. Please try sending that again.',
+    };
+  }
+  return {
+    code: 'AGENT_ERROR',
+    message: 'Something went wrong while running Genie. Please try again.',
+  };
+}
+
 /** G1: Streaming Genie chat endpoint over SSE with readable MCP tool traces. */
 chatRouter.post('/', requireAuth, async (req: AuthenticatedRequest, res) => {
   const parsed = chatSchema.safeParse(req.body);
@@ -30,13 +58,27 @@ chatRouter.post('/', requireAuth, async (req: AuthenticatedRequest, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
 
+  let clientClosed = false;
+  req.on('close', () => {
+    clientClosed = true;
+  });
+
   const send = (event: string, data: unknown) => {
+    if (clientClosed || res.writableEnded || res.destroyed) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
+  // Heartbeat prevents proxies (e.g. Render) from dropping idle SSE streams during LLM retries.
+  const keepAlive = setInterval(() => {
+    if (clientClosed || res.writableEnded || res.destroyed) return;
+    res.write(': keepalive\n\n');
+  }, 12_000);
+
   if (!isLlmConfigured()) {
+    clearInterval(keepAlive);
     send('error', {
       code: 'LLM_NOT_CONFIGURED',
       message:
@@ -66,11 +108,10 @@ chatRouter.post('/', requireAuth, async (req: AuthenticatedRequest, res) => {
     });
   } catch (err) {
     console.error('[Chat] Error:', err);
-    send('error', {
-      code: 'AGENT_ERROR',
-      message: err instanceof Error ? err.message : 'Something went wrong while running Genie.',
-    });
+    const friendly = toFriendlyAgentError(err);
+    send('error', friendly);
   } finally {
-    res.end();
+    clearInterval(keepAlive);
+    if (!res.writableEnded) res.end();
   }
 });

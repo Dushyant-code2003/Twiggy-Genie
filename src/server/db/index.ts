@@ -94,6 +94,12 @@ class PostgresDb implements DbClient {
       connectionString,
       ssl: isLocal ? false : { rejectUnauthorized: false },
       max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+    });
+    // Prevent idle connection drops (e.g. serverless Postgres suspend) from crashing Node.
+    this.pool.on('error', (err) => {
+      console.error('[DB] Unexpected PostgreSQL pool error:', err.message);
     });
   }
 

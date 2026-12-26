@@ -152,9 +152,12 @@ commerceRouter.get('/orders/stream', async (req: AuthenticatedRequest, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.flushHeaders();
 
+  let closed = false;
   const send = (event: string, data: unknown) => {
+    if (closed || res.writableEnded || res.destroyed) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
@@ -165,10 +168,12 @@ commerceRouter.get('/orders/stream', async (req: AuthenticatedRequest, res) => {
   });
 
   const keepAlive = setInterval(() => {
+    if (closed || res.writableEnded || res.destroyed) return;
     res.write(': keepalive\n\n');
   }, 15000);
 
   req.on('close', () => {
+    closed = true;
     clearInterval(keepAlive);
     unsubscribe();
   });
@@ -189,9 +194,12 @@ commerceRouter.get('/orders/:id/stream', async (req: AuthenticatedRequest, res, 
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
 
+    let closed = false;
     const send = (event: string, data: unknown) => {
+      if (closed || res.writableEnded || res.destroyed) return;
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
@@ -202,10 +210,12 @@ commerceRouter.get('/orders/:id/stream', async (req: AuthenticatedRequest, res, 
     });
 
     const keepAlive = setInterval(() => {
+      if (closed || res.writableEnded || res.destroyed) return;
       res.write(': keepalive\n\n');
     }, 15000);
 
     req.on('close', () => {
+      closed = true;
       clearInterval(keepAlive);
       unsubscribe();
     });

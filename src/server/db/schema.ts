@@ -119,6 +119,8 @@ CREATE INDEX IF NOT EXISTS idx_dishes_restaurant ON dishes(restaurant_id);
 CREATE INDEX IF NOT EXISTS idx_cart_user ON cart_items(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_confirmations_user ON order_confirmations(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at);
 `;
 
 export const POSTGRES_SCHEMA = `
@@ -234,4 +236,6 @@ CREATE INDEX IF NOT EXISTS idx_dishes_restaurant ON dishes(restaurant_id);
 CREATE INDEX IF NOT EXISTS idx_cart_user ON cart_items(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_confirmations_user ON order_confirmations(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at);
 `;

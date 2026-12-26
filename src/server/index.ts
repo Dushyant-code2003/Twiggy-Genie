@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { getDb } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
 import { ensureDemoUser } from './lib/auth.js';
+import { createRateLimiter } from './lib/rateLimit.js';
 import { orderSimulator } from './lib/simulator.js';
 import { handleMcpRequest } from './mcp/server.js';
 import { authRouter } from './routes/auth.js';
@@ -18,6 +19,18 @@ import { CommerceError } from './services/commerce.js';
 export function createApp() {
   const app = express();
 
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Lightweight security headers (keep microphone=(self) so voice ordering works).
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+    next();
+  });
+
   app.use(
     cors({
       origin: true,
@@ -26,24 +39,44 @@ export function createApp() {
       exposedHeaders: ['Mcp-Session-Id'],
     }),
   );
+  const evalLimiter = createRateLimiter({ name: 'eval', windowMs: 60_000, max: 60 });
+  const authLimiter = createRateLimiter({ name: 'auth', windowMs: 60_000, max: 60 });
+  const chatLimiter = createRateLimiter({ name: 'chat', windowMs: 60_000, max: 30 });
+
+  // Apply rate limiters before JSON parsing so abusive payloads are throttled early.
+  app.use('/api/eval', evalLimiter);
+  app.use('/api/auth', authLimiter);
+  app.use('/api/chat', chatLimiter);
+
   app.use(express.json({ limit: '2mb' }));
 
   app.get('/api/health', async (_req, res) => {
-    const db = await getDb();
-    const restCount = await db.queryOne<{ cnt: number }>('SELECT COUNT(*) as cnt FROM restaurants');
-    const dishCount = await db.queryOne<{ cnt: number }>('SELECT COUNT(*) as cnt FROM dishes');
-    res.json({
-      status: 'ok',
-      service: 'twiggy-genie',
-      db_dialect: db.dialect,
-      restaurants: Number(restCount?.cnt ?? 0),
-      dishes: Number(dishCount?.cnt ?? 0),
-      llm_configured: isLlmConfigured(),
-      llm_provider: config.llmProvider,
-      llm_model: config.llmProvider === 'gemini' ? config.geminiModel : config.openaiCompatModel,
-      mcp_endpoint: '/mcp',
-      timestamp: new Date().toISOString(),
-    });
+    try {
+      const db = await getDb();
+      const restCount = await db.queryOne<{ cnt: number }>('SELECT COUNT(*) as cnt FROM restaurants');
+      const dishCount = await db.queryOne<{ cnt: number }>('SELECT COUNT(*) as cnt FROM dishes');
+      res.json({
+        status: 'ok',
+        service: 'twiggy-genie',
+        db_dialect: db.dialect,
+        restaurants: Number(restCount?.cnt ?? 0),
+        dishes: Number(dishCount?.cnt ?? 0),
+        llm_configured: isLlmConfigured(),
+        llm_provider: config.llmProvider,
+        llm_model: config.llmProvider === 'gemini' ? config.geminiModel : config.openaiCompatModel,
+        mcp_endpoint: '/mcp',
+        uptime_seconds: Math.round(process.uptime()),
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error('[Health] DB check failed:', err);
+      res.status(503).json({
+        status: 'degraded',
+        service: 'twiggy-genie',
+        error: 'DATABASE_UNAVAILABLE',
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   // Required automated evaluation token contract
@@ -87,10 +120,22 @@ export function createApp() {
       });
       return;
     }
+    if (
+      err instanceof SyntaxError &&
+      'status' in err &&
+      (err as { status?: number }).status === 400 &&
+      'body' in err
+    ) {
+      res.status(400).json({
+        error: 'INVALID_JSON',
+        message: 'Malformed JSON in request body.',
+      });
+      return;
+    }
     console.error('[Server Error]', err);
     res.status(500).json({
       error: 'INTERNAL_ERROR',
-      message: err instanceof Error ? err.message : 'Internal server error',
+      message: 'An unexpected internal server error occurred.',
     });
   });
 
@@ -114,6 +159,28 @@ export async function startServer() {
         `   • LLM: ${config.llmProvider} (${isLlmConfigured() ? 'configured' : 'API key missing'})\n`,
     );
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`\n[Server] Received ${signal}, shutting down gracefully...`);
+    orderSimulator.stopAll();
+    server.close(async () => {
+      try {
+        await db.close();
+      } catch (err) {
+        console.error('[Server] Error closing database:', err);
+      }
+      process.exit(0);
+    });
+    // Force exit after 10s if keepalive connections linger
+    setTimeout(() => process.exit(1), 10_000).unref?.();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
   return server;
 }
 
