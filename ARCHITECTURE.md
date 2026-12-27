@@ -73,5 +73,12 @@ Stateless `StreamableHTTPServerTransport` avoids session leaks, scales cleanly a
 A single lightweight `DbClient` interface supports zero-config local SQLite (`better-sqlite3`, WAL mode, foreign keys on) AND production PostgreSQL (`pg.Pool` with SSL when `DATABASE_URL` starts with `postgres://`). Queries use parameterized placeholders (`?` auto-rewritten to `$1, $2, ...` for Postgres) — zero SQL injection surface.
 
 ### 7. Real-Time Order Lifecycle & SSE
-- Order placement starts `orderSimulator` timers: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`.
+- Order placement starts `orderSimulator` timers: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`, and `resumeActiveOrders()` restarts in-flight timers after a deploy or restart.
 - Updates fan out over `GET /api/orders/stream` (all user orders) and `GET /api/orders/:id/stream` (single order) via Server-Sent Events directly into Genie chat, the Live Cart panel, and the Orders page.
+- Clients connect with `fetch()` streaming + `Authorization: Bearer <token>` (**query-string `?token=` is rejected with `401`** so bearer tokens never leak into proxy logs or browser history), with exponential-backoff reconnect (`1.5s → 30s`, stops on `401/403`).
+
+### 8. Production Hardening & Observability
+- **HTTP security & proxy correctness:** `x-powered-by` disabled, `trust proxy` enabled for Render, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Permissions-Policy: microphone=(self)` (keeping voice ordering enabled).
+- **Bounded-memory rate limiting:** Fixed-window per-IP limiters mounted before `express.json()` (`60/min` on `/api/eval` & `/api/auth`, `30/min` on `/api/chat`) so automated eval suites never trip `429` while abusive or malformed payloads are throttled early.
+- **Database & stream resilience:** PostgreSQL pool registers an `error` listener plus idle/connect timeouts (`30s` / `10s`) so serverless suspend/reconnect events never crash Node. Indexed `auth_tokens(user_id)` and `auth_tokens(expires_at)`. SSE streams send `X-Accel-Buffering: no`, `: keepalive` heartbeats, and disconnect guards.
+- **Clean errors & graceful shutdown:** Malformed JSON returns `400 INVALID_JSON` (never `500`), upstream LLM errors (`429`/`503`/timeout) translate to clean user-facing messages without leaking SDK internals, `/api/health` returns `503 degraded` if Postgres drops, and `SIGTERM`/`SIGINT` drains the simulator, HTTP server, and DB pool cleanly.
